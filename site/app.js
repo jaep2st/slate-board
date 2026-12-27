@@ -134,24 +134,31 @@ function drawList() {
 const steady = (p) => (p.sd == null ? '–' : `${p.sd <= Math.max(1, 0.3 * p.av) ? 'Steady' : p.sd <= Math.max(1.5, 0.55 * p.av) ? 'Average' : 'Swingy'}, give or take ${p.sd.toFixed(1)}`);
 const range = ([h, n]) => { if (!n) return '–'; const z = 1.645, q = h / n, d = 1 + (z * z) / n, c = (q + (z * z) / 2 / n) / d, m = (z * Math.sqrt((q * (1 - q)) / n + (z * z) / 4 / n / n)) / d; return `${pct(Math.max(0, c - m))} to ${pct(Math.min(1, c + m))}`; };
 function openSheet(id, side) { const p = board().props.find((x) => x.i === id); if (!p) return; sheet = { p, n: 10, side: side ?? view(p).side }; drawSheet(); const s = $('#sheet'); if (!s.open) s.showModal(); s.scrollTop = 0; }
-function drawSheet() {
-  const { p, n } = sheet, v = view(p, sheet.side), e = board().ev[p.e], g = p.g.slice(0, n).reverse(), mx = Math.max(p.l * 1.25, ...g.map((x) => x[2])) || 1, s = v.side, sp = (x) => (x && x[1] ? `${s ? x[1] - x[0] : x[0]} of ${x[1]}` : '–'), o = p.op;
+/** Everything known before the game: chart, hit rates, prices, value, form, matchup and game log. */
+function details(v, n, form = '') {
+  const p = v.p, e = board().ev[p.e], g = p.g.slice(0, n).reverse(), mx = Math.max(p.l * 1.25, ...g.map((x) => x[2])) || 1, s = v.side, sp = (x) => (x && x[1] ? `${s ? x[1] - x[0] : x[0]} of ${x[1]}` : '–'), o = p.op;
   const val = (x) => (x[s] == null ? 0 : dec(x[s])), bk = Object.entries(p.bk).filter(([, x]) => x[0] != null || x[1] != null).sort((x, y) => val(y[1]) - val(x[1])), fact = (a, c) => `<div class="fact"><span>${a}</span><span>${c}</span></div>`;
   const row = (k, l, x, top) => `<tr><td>${esc(meta.books[k] || k)}</td><td>${l}</td><td class="${top && !s ? 'top' : ''}">${am(x[0])}</td><td class="${top && s ? 'top' : ''}">${am(x[1])}</td></tr>`;
-  $('#sheet').innerHTML = `<div class="in"><div class="head">${av(p, e)}<span><span class="name">${esc(p.p)}</span><span class="dim sm">${game(e)} · ${when(e)}</span></span><button class="x" data-act="close" aria-label="Close">${ico(I.x)}</button></div>
-  <p class="bet">${esc(pickText(p.m, p.k, s, p.l))}</p>${yn(p.k, p.m, p.l) && !p.fe && Object.values(p.bk).some((x) => x[1] != null) ? seg('side', String(s), [['0', 'Yes'], ['1', 'No']]) : ''}${v.prob != null && v.need != null ? meter(v) : `<p class="dim sm">${p.np ? 'Books had closed this bet before the board first saw the game, so there are no odds to show. Season history only.</p>' : inGame(p) ? 'This game started before the board was running, so only in-game prices were left. Those move with the score, so no edge is shown.</p>' : 'No fair price for this one, because no book posts both sides or there is no history yet. Hit rate only.</p>'}`}
-  ${resTag(p, s)}${p.inj && p.res == null ? `<span class="tag r">${esc(p.inj.filter(Boolean).join(', '))}. Check status</span>` : ''}${p.fe ? '<span class="tag">Books post one side only, so fair price is a rough estimate</span>' : ''}${inGame(p) && !p.np ? '<span class="tag r">Prices taken during the game</span>' : ''}${p.off && p.res == null ? '<span class="tag r">Line taken down</span>' : ''}${p.n < 10 ? `<span class="tag">Small sample, ${p.n} games</span>` : ''}
-  ${roleTags(p)}
-  ${g.length ? `<div class="chart" role="img" aria-label="Last ${g.length} games, oldest first: ${g.map((x) => x[2]).join(', ')}">${g.map((x) => `<i class="${x[2] === p.l ? 'p' : x[2] > p.l === !s ? 'h' : ''}" style="height:${Math.max(0, (x[2] / mx) * 100)}%"></i>`).join('')}<u style="bottom:${(p.l / mx) * 100}%"></u></div><div class="under">${g.map((x) => `<span><b>${x[2]}</b>${n === 5 ? x[0].replace('-', '/') : ''}</span>`).join('')}</div>${seg('n', String(n), [['5', 'Last 5'], ['10', 'Last 10'], ['15', 'Last 15']])}` : '<p class="note">No past games collected for this player yet.</p>'}
+  return `${g.length ? `<div class="chart" role="img" aria-label="Last ${g.length} games, oldest first: ${g.map((x) => x[2]).join(', ')}">${g.map((x) => `<i class="${x[2] === p.l ? 'p' : x[2] > p.l === !s ? 'h' : ''}" style="height:${Math.max(0, (x[2] / mx) * 100)}%"></i>`).join('')}<u style="bottom:${(p.l / mx) * 100}%"></u></div><div class="under">${g.map((x) => `<span><b>${x[2]}</b>${n === 5 ? x[0].replace('-', '/') : ''}</span>`).join('')}</div>${seg('n', String(n), [['5', 'Last 5'], ['10', 'Last 10'], ['15', 'Last 15']])}` : '<p class="note">No past games collected for this player yet.</p>'}
   <div class="stats">${[['Last 5', v.l5], ['Last 10', v.l10], ['Season', v.season]].map(([t, x]) => `<div><b class="num">${x[1] ? pct(x[0] / x[1]) : '–'}</b>${t}, ${x[0]} of ${x[1]}</div>`).join('')}</div>
-  ${begun(e) || v.best == null ? '' : `<form id="bet"><div class="two"><label style="flex:1" class="sm dim">Your odds<input id="bp" inputmode="text" value="${am(v.best)}"></label><label style="flex:1" class="sm dim">Units<input id="bu" inputmode="decimal" value="${v.units >= 0.05 ? v.units.toFixed(2) : '0.50'}"></label></div><button class="btn">Add to My bets</button></form>`}
+  ${form}
   <h2>Compare prices</h2><table><thead><tr><th>Book</th><th>Line</th><th>${sideName(0, p.k, p.m, p.l)}</th><th>${sideName(1, p.k, p.m, p.l)}</th></tr></thead><tbody>${bk.map(([k, x]) => row(k, p.l, x, k === v.book)).join('')}${p.ol.map((x) => row(x[0], x[1], [x[2], x[3]])).join('')}</tbody></table>
   <h2>Value</h2>${fact('Edge over fair price', v.edge == null ? '–' : sg(v.edge))}${fact('Estimated chance', pct(v.prob, 1))}${fact(p.fe ? 'Fair chance, rough estimate' : 'Fair chance, vig removed', v.fair == null ? '–' : `${pct(v.fair, 1)}, ${p.nb} book${p.nb > 1 ? 's' : ''}`)}${fact('Expected return', v.ev == null ? '–' : sg(v.ev))}${fact('Return from price alone', v.priceEv == null ? '–' : sg(v.priceEv))}${fact('Suggested stake', v.units >= 0.05 ? `${v.units.toFixed(2)}u, $${((v.units * cfg.bankroll * cfg.unitPct) / 100).toFixed(2)}` : 'Pass')}
   <h2>Form</h2>${fact('Average, last 10', p.av == null ? '–' : p.av.toFixed(1))}${fact('Consistency', steady(p))}${fact('Streak', v.streak ? `${v.streak > 0 ? 'Hit' : 'Missed'} ${Math.abs(v.streak)} straight` : '–')}${fact('Likely range of true hit rate', range(v.season))}${fact('Sample', `${p.n} games, ${p.n < 10 ? 'low' : p.n < 20 ? 'medium' : 'solid'}`)}
   ${p.lu || p.to || p.mn ? `<h2>Role</h2>${p.lu ? fact('Lineup', { starter: p.lu[1] ? 'Confirmed starter' : 'Expected starter', bench: 'Bench', active: 'Active', inactive: 'Not playing' }[p.lu[0]] || '–') : ''}${p.mn ? fact('Minutes, last 5', `${p.mn[0].toFixed(0)}, season ${p.mn[1].toFixed(0)}`) : ''}${(p.to || []).map((x) => fact(`Without ${esc(x[0])}`, x[2] ? `${s ? x[2] - x[1] : x[1]} of ${x[2]}, average ${x[3].toFixed(1)}${x[4] == null ? '' : ` vs ${x[4].toFixed(1)}`}` : 'No games yet')).join('')}` : ''}
   <h2>Matchup</h2>${fact('Home' + (p.hm === true ? ' (this game)' : ''), sp(p.sp?.h))}${fact('Away' + (p.hm === false ? ' (this game)' : ''), sp(p.sp?.a))}${fact('Opponent allows', o ? `${o.v.toFixed(1)} a game, average is ${o.avg.toFixed(1)}` : '–')}${fact('Opponent rank', o ? `${o.r} of ${o.of} (1 allows the fewest)` : '–')}${fact('Injury report', p.inj ? esc(p.inj.filter(Boolean).join(', ')) : /soccer|ncaab/.test(p.k) ? 'Not tracked' : 'Not listed')}
   ${p.g.length ? `<h2>Game log</h2><table><thead><tr><th>Date</th><th>Opponent</th><th>${esc(lab(p.k, p.m))}</th></tr></thead><tbody>${p.g.map((x) => `<tr><td>${x[0].replace('-', '/')}</td><td>${x[3] === 0 ? 'at ' : ''}${esc(x[1] || '–')}</td><td class="${x[2] === p.l ? '' : x[2] > p.l === !s ? 'go' : 'no'}"><b>${x[2]}</b></td></tr>`).join('')}</tbody></table>` : ''}
-  <button class="btn alt" data-player="${esc(p.p)}">All ${esc(p.p)} props</button><p class="dim sm" style="margin-top:12px">Prices from ${new Date(p.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}${inGame(p) ? ', taken after the game started' : e.late ? '. This game was added late, using the last pregame prices books left up' : begun(e) ? ', the last check before the game' : ''}.</p></div>`;
+  <p class="dim sm" style="margin-top:12px">Prices from ${new Date(p.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}${inGame(p) ? ', taken after the game started' : e.late ? '. This game was added late, using the last pregame prices books left up' : begun(e) ? ', the last check before the game' : ''}.</p>`;
+}
+const flags = (p) => `${p.inj && p.res == null ? `<span class="tag r">${esc(p.inj.filter(Boolean).join(', '))}. Check status</span>` : ''}${p.fe ? '<span class="tag">Books post one side only, so fair price is a rough estimate</span>' : ''}${inGame(p) && !p.np ? '<span class="tag r">Prices taken during the game</span>' : ''}${p.off && p.res == null ? '<span class="tag r">Line taken down</span>' : ''}${p.n < 10 ? `<span class="tag">Small sample, ${p.n} games</span>` : ''}`;
+function drawSheet() {
+  const { p, n } = sheet, v = view(p, sheet.side), e = board().ev[p.e], s = v.side;
+  $('#sheet').innerHTML = `<div class="in"><div class="head">${av(p, e)}<span><span class="name">${esc(p.p)}</span><span class="dim sm">${game(e)} · ${when(e)}</span></span><button class="x" data-act="close" aria-label="Close">${ico(I.x)}</button></div>
+  <p class="bet">${esc(pickText(p.m, p.k, s, p.l))}</p>${yn(p.k, p.m, p.l) && !p.fe && Object.values(p.bk).some((x) => x[1] != null) ? seg('side', String(s), [['0', 'Yes'], ['1', 'No']]) : ''}${v.prob != null && v.need != null ? meter(v) : `<p class="dim sm">${p.np ? 'Books had closed this bet before the board first saw the game, so there are no odds to show. Season history only.</p>' : inGame(p) ? 'This game started before the board was running, so only in-game prices were left. Those move with the score, so no edge is shown.</p>' : 'No fair price for this one, because no book posts both sides or there is no history yet. Hit rate only.</p>'}`}
+  ${resTag(p, s)}${flags(p)}
+  ${roleTags(p)}
+  ${details(v, n, begun(e) || v.best == null ? '' : `<form id="bet"><div class="two"><label style="flex:1" class="sm dim">Your odds<input id="bp" inputmode="text" value="${am(v.best)}"></label><label style="flex:1" class="sm dim">Units<input id="bu" inputmode="decimal" value="${v.units >= 0.05 ? v.units.toFixed(2) : '0.50'}"></label></div><button class="btn">Add to My bets</button></form>`)}
+  <button class="btn alt" data-player="${esc(p.p)}">All ${esc(p.p)} props</button></div>`;
 }
 
 /* Bets grade themselves from the board. */
@@ -335,7 +342,7 @@ function drawLiveRows() {
   const ps = [...by.values()].sort((x, y) => use(y) - use(x) || y.length - x.length);
   box.innerHTML = ps.length ? ps.map((xs) => {
     xs.sort((x, y) => rankOf(x[0].m) - rankOf(y[0].m)); const p = xs[0][0], n = xs[0][1], w = n?.who, key = plain(p.p), more = xs.length > 4 && !LV.wide[key] && !q, warn = (n?.warn || []).filter(([, t]) => !/Blowout|passing/.test(t));
-    return `<section class="card player"><div class="phead"><b class="name">${esc(p.p)}</b><span class="dim sm">${w?.s.min != null ? `${w.s.min} min` : ''}</span></div>${warn.map(([c, t]) => `<span class="tag ${c}" style="margin:0 6px 8px 0">${esc(t)}</span>`).join('')}<div class="tiles">${xs.slice(0, more ? 4 : 99).map(tile).join('')}</div>${more ? `<button class="morebtn" data-lx="${esc(key)}">${xs.length - 4} more</button>` : ''}</section>`;
+    return `<section class="card player"><button class="phead" data-lp="${esc(p.i)}"><b class="name">${esc(p.p)}</b><span class="dim sm">${w?.s.min != null ? `${w.s.min} min` : "See all stats"}</span></button>${warn.map(([c, t]) => `<span class="tag ${c}" style="margin:0 6px 8px 0">${esc(t)}</span>`).join('')}<div class="tiles">${xs.slice(0, more ? 4 : 99).map(tile).join('')}</div>${more ? `<button class="morebtn" data-lx="${esc(key)}">${xs.length - 4} more</button>` : ''}</section>`;
   }).join('') + '<p class="dim sm" style="margin:12px 0">Each box shows the stat now, the pregame line, and the chance of the over. Tap one to check your book\'s live price.</p>' : empty('No props for this team', 'Try the other team.');
 }
 
@@ -343,16 +350,19 @@ function drawLiveRows() {
 function openLive(id) {
   const p = LB().props.find((x) => x.i === id); if (!p) return;
   const mine = openLiveBets().find((b) => b.id === id), v = mkView(p, C());
-  LV.form = { p, side: LIVE[p.k].m[p.m][1] === 'td' ? 0 : mine ? mine.side : v.side, line: String(p.l), odds: '', units: '0.25' };
+  date = etNow(); LV.form = { n: 10, p, side: LIVE[p.k].m[p.m][1] === 'td' ? 0 : mine ? mine.side : v.side, line: String(p.l), odds: '', units: '0.25' };
   drawCheck(); const s = $('#sheet'); if (!s.open) s.showModal(); s.scrollTop = 0; pollLive(true);
 }
 function drawCheck() {
+  const v = view(LV.form.p, LV.form.side);
   const { p, side, line, odds, units } = LV.form, e = LB().ev[p.e], td = LIVE[p.k].m[p.m][1] === 'td', inp = (id, l, v, ph) => `<label style="flex:1" class="sm dim">${l}<input id="${id}" inputmode="${id === 'lo' ? 'text' : 'decimal'}" autocomplete="off" ${ph ? `placeholder="${ph}"` : ''} value="${esc(v)}"></label>`;
   $('#sheet').innerHTML = `<div class="in"><div class="head">${av(p, e)}<span><span class="name">${esc(p.p)}</span><span class="dim sm" id="lclock"></span></span><button class="x" data-act="close" aria-label="Close">${ico(I.x)}</button></div>
   <p class="bet">${esc(lab(p.k, p.m))}</p><div class="card stats" id="lnow" style="box-shadow:none;background:var(--fill)"></div><div id="lwarn"></div>
   <form id="lcheck">${td ? '' : `<div class="seg"><button type="button" data-ls="0" aria-pressed="${!side}">Over</button><button type="button" data-ls="1" aria-pressed="${!!side}">Under</button></div>`}
   <div class="two" style="margin-top:14px">${td ? '' : inp('ll', 'Live line', line)}${inp('lo', 'Live odds', odds, '-110')}${inp('lu', 'Units', units)}</div>
-  <div id="lres" aria-live="polite"></div><button class="btn" id="ladd">Log live bet</button></form></div>`;
+  <div id="lres" aria-live="polite"></div><button class="btn" id="ladd">Log live bet</button></form>
+  <h2>All stats this game</h2><div class="tiles" id="ltiles"></div>
+  <h2>Before the game</h2><p class="bet" style="font-size:20px">${esc(pickText(p.m, p.k, v.side, p.l))}${v.best == null ? '' : ` <span class="dim">${am(v.best)}</span>`}</p>${v.prob != null && v.need != null ? meter(v) : ''}${flags(p)}${roleTags(p)}<div id="ldet">${details(v, LV.form.n)}</div></div>`;
   showCheck();
 }
 function showCheck() {
@@ -360,6 +370,7 @@ function showCheck() {
   const { p, side } = LV.form, line = parseFloat(LV.form.line), odds = parseInt(String(LV.form.odds).replace('+', '')), n = nowFor(p, Number.isFinite(line) ? line : p.l), nba = p.k === 'basketball_nba', okOdds = Math.abs(odds) >= 100;
   $('#lclock').textContent = n ? `${score(n.g)} · ${clock(n.g)}` : 'Waiting for the live score';
   $('#lnow').innerHTML = `<div><b class="num">${n?.ready ? n.cur : '–'}</b>Now</div><div><b class="num">${p.l}</b>${p.lv ? 'Line' : 'Pregame line'}</div><div><b class="num">${nba ? n?.who?.s.min ?? '–' : p.av == null ? '–' : p.av.toFixed(1)}</b>${nba ? 'Minutes' : 'Average'}</div>`;
+  $('#ltiles').innerHTML = LB().props.filter((x) => x.e === p.e && x.p === p.p && canLive(x)).sort((x, y) => rankOf(x.m) - rankOf(y.m)).map((x) => tile([x, nowFor(x)])).join('');
   $('#lwarn').innerHTML = (n?.warn || []).map(([c, t]) => `<span class="tag ${c}">${esc(t)}</span>`).join('');
   $('#ladd').disabled = !(n?.ready && n.g.state === 'in' && okOdds && Number.isFinite(line) && n.cur <= line);
   const box = (c, h, t) => { $('#lres').innerHTML = `<div class="verdict ${c}"><b>${h}</b><span>${t}</span></div>`; };
@@ -431,6 +442,7 @@ document.addEventListener('click', async (ev) => {
   else if (d.by) { F.by = d.by; draw(); }
   else if (d.open) openSheet(d.open, d.side == null ? undefined : +d.side);
   else if (d.side != null) { sheet.side = +d.side; const y = $('#sheet').scrollTop; drawSheet(); $('#sheet').scrollTop = y; }
+  else if (d.n && LV.form && $('#ldet')) { LV.form.n = +d.n; const y = $('#sheet').scrollTop; $('#ldet').innerHTML = details(view(LV.form.p, LV.form.side), LV.form.n); $('#sheet').scrollTop = y; }
   else if (d.n) { sheet.n = +d.n; const y = $('#sheet').scrollTop; drawSheet(); $('#sheet').scrollTop = y; }
   else if (d.player) { $('#sheet').close(); Object.assign(F, { q: d.player, sport: 'all', market: '', game: '', min: 0, odds: 0 }); tab = 'props'; draw(); scrollTo(0, 0); }
   else if (d.del) { if (confirm('Remove this bet?')) { bets.splice(+d.del, 1); store.set('bets', bets); drawBets(); } }
