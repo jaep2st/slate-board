@@ -4,7 +4,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS } from './config.mjs';
 import { view, pickBest, pickLong, isStrong, bigPlays, gradePlay } from '../site/core.js';
-import { etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, toMinutes, mainPlayers, learn, norm, decimal, r3 } from './lib.mjs';
+import { etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, toMinutes, mainPlayers, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
 const BASE = process.env.PROPLINE_BASE || 'https://api.prop-line.com/v1';
@@ -249,6 +249,41 @@ async function espnFill(k) {
   console.log(`${SPORTS[k].name}: ${got} of ${need.length} games filled from ESPN, ${bad} failed`);
 }
 
+/** Who scored first and last in NBA and NHL games, also from ESPN. PropLine charges a request per game, so it never got to these. */
+const ORDER = { basketball_nba: 'basketball/nba', hockey_nhl: 'hockey/nhl' };
+async function espnOrders(k) {
+  const base = `${process.env.ESPN_BASE || 'https://site.api.espn.com'}/apis/site/v2/sports/${ORDER[k]}`, grab = async (u) => { const r = await fetch(base + u, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(r.status); return r.json(); };
+  const last = (s) => norm(s).split(' ').pop(), pair = (h, a) => last(a) + '@' + last(h), near = new Set();
+  for (const e of events(k)) { const d = etDate(e.t); if (d >= today && d <= addDays(today, 1)) { near.add(e.h); near.add(e.a); } }
+  const need = events(k).filter((e) => e.p && !e.o && !e.dup && !e.x && (e.eo || 0) < 4 && !(e.eq && NOW - e.eq < 6 * H)).map((e) => [near.has(e.h) || near.has(e.a) ? 0 : 1, e])
+    .sort((x, y) => x[0] - y[0] || (x[1].t < y[1].t ? 1 : -1)).slice(0, 220).map((x) => x[1]);
+  let bad = 0, got = 0, i = 0; const pool = (fn) => Promise.all([1, 2, 3, 4].map(fn));
+  const dates = [...new Set(need.filter((e) => !e.es).map((e) => etDate(e.t)))]; let n = 0;
+  await pool(async () => {
+    while (n < dates.length && bad < 8) {
+      const d = dates[n++];
+      try { const j = await grab(`/scoreboard?limit=200&dates=${d.replace(/-/g, '')}`), by = new Map();
+        for (const x of j.events || []) { const c = x.competitions[0].competitors, t = (h) => c.find((y) => y.homeAway === h).team.displayName; by.set(pair(t('home'), t('away')), x.id); }
+        for (const e of need) if (!e.es && etDate(e.t) === d) { const id = by.get(pair(e.h, e.a)); if (id) e.es = id; }
+        await sleep(120);
+      } catch { bad++; }
+    }
+  });
+  await pool(async () => {
+    while (i < need.length && bad < 8) {
+      const e = need[i++]; e.eq = NOW; e.eo = (e.eo || 0) + 1; touched.add(k);
+      if (!e.es) continue;
+      try {
+        const o = espnOrder(await grab(`/summary?event=${encodeURIComponent(e.es)}`), k === 'hockey_nhl');
+        const id = (nm) => { const m = nm && e.p.filter((r) => r[0] && norm(r[1]) === norm(nm)); return m?.length === 1 ? m[0][0] : null; }, ids = o && o.map(id);
+        if (ids?.[0]) { e.o = ids; got++; delete e.oq; delete e.on; } else if (o) console.log(`${SPORTS[k].name}: no match for ${o[0]}, ${e.a} at ${e.h}`);
+        await sleep(120);
+      } catch { bad++; }
+    }
+  });
+  console.log(`${SPORTS[k].name}: first scorers for ${got} of ${need.length} games, ${need.filter((e) => !e.es).length} not found, ${bad} failed`);
+}
+
 /** First touchdown of games being played right now, so it shows before the final whistle. */
 async function espnLive(k) {
   for (const e of events(k).filter((e) => e.es && !e.dup && !e.p && Date.parse(e.t) < NOW && Date.parse(e.t) > NOW - 6 * H)) {
@@ -276,7 +311,7 @@ function describe(row, k, e, ix) {
   games.sort((x, y) => (x.t < y.t ? 1 : -1));
   const vals = games.map((g) => g.v), scaled = k.startsWith('basketball') && !spec.count && !spec.play ? toMinutes(games) : null, m = hitModel(vals, row.line, row.fair?.p, scaled);
   const role = roleOf(k, e, row.pid, row.player), mins = games.map((g) => g.s.minutes).filter((x) => x > 0), mean5 = (a) => a.reduce((x, y) => x + y, 0) / a.length;
-  const team = games.find((g) => g.team === e.h || g.team === e.a)?.team ?? null;
+  const team = [...games, ...log].find((g) => g.team === e.h || g.team === e.a)?.team ?? null;
   const home = team == null ? null : team === e.h, opp = team == null ? null : home ? e.a : e.h;
   const rk = opp && ix.ranks[row.mk]?.by[opp];
   const split = (h) => { const x = games.filter((g) => g.home === h && g.v !== row.line); return [x.filter((g) => g.v > row.line).length, x.length]; };
@@ -327,6 +362,11 @@ function buildBoards(active) {
       if (be.late && SPORTS[k].markets.player_1st_td && !boards[d].props.some((p) => p.e === key && p.m === 'player_1st_td'))
         for (const p of boards[d].props.filter((p) => p.e === key && p.m === 'player_anytime_td' && !p.alt))
           boards[d].props.push(describe({ pk: p.i.split(':').slice(2, -1).join(':'), player: p.p, pid: p.pid, mk: 'player_1st_td', line: 0.5, bk: {}, others: [], fair: null, lv: 1, np: 1 }, k, e, ix));
+      // First-scorer history that arrived after the game started: fill in the past games, leave prices and estimates alone.
+      for (const p of boards[d].props) if (p.e === key && !p.n && p.res == null && SPORTS[k].markets[p.m]?.play && Date.parse(e.t) <= NOW) {
+        const x = describe({ pk: '', player: p.p, pid: p.pid, mk: p.m, line: p.l, bk: {}, others: [], fair: null }, k, e, ix);
+        for (const q of ['tm', 'n', 'sn', 'st', 'sd', 'av', 'g', 'sp', 'hm', 'op']) p[q] = x[q];
+      }
       const mine = boards[d].props.filter((p) => p.e === key);
       if (be.f1) for (const p of mine) if (p.m === 'player_1st_td' && p.res == null) {
         if (p.pid === be.f1[0] || norm(p.p) === norm(be.f1[1])) p.res = 1; else if (be.seen?.includes(p.pid)) p.res = 0;
@@ -483,6 +523,7 @@ async function main() {
     active = Object.keys(SPORTS).filter((k) => events(k).some((e) => Math.abs(Date.parse(e.t) - NOW) < 4.5 * 24 * H));
     for (const k of active) { await attempt(SPORTS[k].name + ' odds', () => refreshOdds(k, SPORTS[k])); if (fresh[k]?.size) { await attempt(SPORTS[k].name + ' injuries', () => refreshInjuries(k)); await attempt(SPORTS[k].name + ' lineups', () => refreshLineups(k)); } }
     for (const k of active) if (ESPN[k]) await attempt(SPORTS[k].name + ' box scores', async () => { await espnFill(k); await espnLive(k); });
+    for (const k of active) if (ORDER[k]) await attempt(SPORTS[k].name + ' first scorers', () => espnOrders(k));
     // Keep enough requests for the rest of the day's odds, spend what is left on box scores.
     const hoursLeft = 24 - (NOW % (24 * H)) / H;
     const budget = Math.min(450, Math.max(0, remaining - Math.ceil(hoursLeft * 14) - 10));

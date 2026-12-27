@@ -295,6 +295,16 @@ export function espnBox(j, live = false) {
   return { p: [...by.values()], o: j.scoringPlays ? o : undefined };
 }
 
+/** First and last scorer of a finished NBA or NHL game from ESPN's play-by-play, as [name, name]. Free throws and shootouts don't count. */
+export function espnOrder(j, hockey) {
+  if (j?.header?.competitions?.[0]?.status?.type?.completed !== true || !j.plays?.length) return null;
+  const names = new Map();
+  for (const t of j.boxscore?.players || []) for (const g of t.statistics || []) for (const a of g.athletes || []) names.set(String(a.athlete?.id), a.athlete?.displayName);
+  const hits = j.plays.filter((x) => x.scoringPlay && (hockey ? !/shootout/i.test(`${x.type?.text} ${x.period?.displayValue} ${x.text}`) : x.scoreValue >= 2 && !/free throw/i.test(`${x.type?.text} ${x.text}`)));
+  const who = (x) => { const ps = x?.participants || [], s = (hockey && ps.find((q) => /^scorer$/i.test(q.playerType || q.type || ''))) || ps[0]; return s ? names.get(String(s.athlete?.id)) || s.athlete?.displayName || null : null; };
+  return hits.length ? [who(hits[0]), who(hits.at(-1))] : null;
+}
+
 /**
  * Each game's stat rescaled to the minutes the player is getting lately. Basketball only: on 17,000 stored NBA
  * cases it predicted better than plain hit rate, while in soccer it did worse.

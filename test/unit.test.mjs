@@ -95,3 +95,12 @@ test('big plays', async () => {
   const two = { legs: [{ i: 'a', l: 1.5, s: 0, price: 100 }, { i: 'b', l: 1.5, s: 1, price: 100 }] }, res = (o) => (i) => o[i];
   assert.equal(C.gradePlay(two, res({ a: 2, b: 1 })).profit, 3); assert.equal(C.gradePlay(two, res({ a: 1 })).r, 'loss'); assert.equal(C.gradePlay(two, res({ a: 2 })), null); assert.equal(C.gradePlay(two, res({ a: 2, b: 'dnp' })).profit, 1);
 });
+import { espnOrder } from '../scripts/lib.mjs';
+test('first basket and first goal from ESPN plays', () => {
+  const box = { players: [{ statistics: [{ athletes: [{ athlete: { id: '1', displayName: 'Ann Ay' } }, { athlete: { id: '2', displayName: 'Bea Bee' } }] }] }] };
+  const j = (plays, completed = true) => ({ header: { competitions: [{ status: { type: { completed } } }] }, boxscore: box, plays });
+  const p = (id, x) => ({ scoringPlay: true, type: { text: 'Jump Shot' }, text: '', participants: [{ athlete: { id } }], ...x });
+  assert.deepEqual(espnOrder(j([p('2', { scoreValue: 1, type: { text: 'Free Throw - 1 of 2' } }), p('1', { scoreValue: 2 }), p('2', { scoreValue: 3 })])), ['Ann Ay', 'Bea Bee']);
+  assert.equal(espnOrder(j([p('1', { scoreValue: 2 })], false)), null);
+  assert.deepEqual(espnOrder(j([{ scoringPlay: true, type: { text: 'Goal' }, participants: [{ playerType: 'assister', athlete: { id: '2' } }, { playerType: 'scorer', athlete: { id: '1' } }] }]), true), ['Ann Ay', 'Ann Ay']);
+});
