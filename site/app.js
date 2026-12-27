@@ -174,7 +174,7 @@ function drawMore() {
 }
 
 /* Live tab: scores and box scores come straight from ESPN to this page, so nothing here uses the odds feed. */
-const LV = { games: {}, box: {}, game: null, view: 'open', wide: {}, q: '', shown: 15, form: null, at: 0, err: 0 };
+const LV = { games: {}, box: {}, game: null, view: 'open', cat: '', wide: {}, q: '', shown: 15, form: null, at: 0, err: 0 };
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/';
 const LB = () => boards[etNow()] || { ev: {}, props: [] };
 const liveEv = () => Object.entries(LB().ev).filter(([, e]) => LIVE[e.k]);
@@ -255,13 +255,18 @@ function drawLive() {
 const SHORT = { 'Pts+Reb+Ast': 'P+R+A', 'Pts+Reb': 'P+R', 'Pts+Ast': 'P+A', 'Reb+Ast': 'R+A', 'Blk+Stl': 'Blk+Stl', 'Receiving yards': 'Rec yds', 'Rush yards': 'Rush yds', 'Pass yards': 'Pass yds', 'Rush attempts': 'Carries', 'Pass attempts': 'Attempts', 'Rush+Rec yards': 'Rush+Rec', 'Pass+Rush yards': 'Pass+Rush', Receptions: 'Catches', Interceptions: 'INTs', '3-pointers': '3s', Turnovers: 'TOs', 'Anytime TD': 'Any TD' };
 const FIRST = ['player_points', 'player_rebounds', 'player_assists', 'player_threes', 'player_pass_yds', 'player_rush_yds', 'player_reception_yds', 'player_receptions', 'player_anytime_td', 'player_pass_tds', 'player_pass_completions', 'player_rush_attempts'];
 const rankOf = (m) => (FIRST.indexOf(m) + 1 || 99);
+const CATS = {
+  basketball_nba: [['Points', ['player_points']], ['Rebounds', ['player_rebounds']], ['Assists', ['player_assists']], ['3-pointers', ['player_threes']], ['Combos', ['player_points_rebounds_assists', 'player_points_rebounds', 'player_points_assists', 'player_rebounds_assists']], ['Defense', ['player_steals', 'player_blocks', 'player_blocks_steals', 'player_turnovers']]],
+  football_nfl: [['Touchdowns', ['player_anytime_td', 'player_2plus_td', 'player_3plus_td']], ['Receiving', ['player_reception_yds', 'player_receptions']], ['Rushing', ['player_rush_yds', 'player_rush_attempts']], ['Passing', ['player_pass_yds', 'player_pass_completions', 'player_pass_attempts', 'player_pass_tds', 'player_pass_interceptions']], ['Combos', ['player_rush_reception_yds', 'player_pass_rush_yds']]],
+};
+const catOf = (p) => CATS[p.k].find(([, ms]) => ms.includes(p.m))?.[0];
 /** Hit, or the chance of the over and which way it leans. */
 function lean(p, n) {
   if (!n?.ready) return ['', '–'];
   if (n.cur > p.l) return ['go', 'Hit'];
   if (n.g.state === 'post') return ['no', n.cur === p.l ? 'Push' : 'Missed'];
   if (n.g.state !== 'in' || !n.c) return ['', ''];
-  const o = n.c.over; return [o >= 0.6 ? 'go' : o <= 0.4 ? 'no' : 'wa', pct(o)];
+  const o = n.c.over; return [n.td ? '' : o >= 0.6 ? 'go' : o <= 0.4 ? 'no' : 'wa', pct(o)];
 }
 const tile = ([p, n]) => { const [c, t] = lean(p, n); return `<button class="tile ${t === 'Hit' ? 'done' : ''}" data-lp="${esc(p.i)}"><span>${esc(SHORT[lab(p.k, p.m)] || lab(p.k, p.m))}</span><b class="num">${n?.ready ? n.cur : '–'}<i>/${p.l}</i></b><small class="${c}">${t || '&nbsp;'}</small></button>`; };
 function drawGame() {
@@ -270,17 +275,27 @@ function drawGame() {
   <div class="card scorebox"><div><b class="num">${going ? g.away.s : ''}</b>${esc(g?.away.a || code(e, false))}</div><div class="dim sm">${going ? esc(clock(g)) : when(e)}</div><div><b class="num">${going ? g.home.s : ''}</b>${esc(g?.home.a || code(e, true))}</div></div>
   ${W.map(([c, t]) => `<span class="tag ${c}" style="margin:0 0 10px">${esc(t)}</span>`).join('')}
   ${seg('lview', LV.view, [['open', 'In play'], ['away', esc(g?.away.a || code(e, false))], ['home', esc(g?.home.a || code(e, true))]])}
+  <div class="scroll" style="padding-bottom:0">${['', ...CATS[e.k].map(([n]) => n)].map((n) => `<button class="chip" data-lcat="${esc(n)}" aria-pressed="${LV.cat === n}">${n || 'All'}</button>`).join('')}</div>
   <div class="find" style="margin:12px 0">${ico(I.s)}<input type="search" id="lq" placeholder="Find a player" aria-label="Find a player" value="${esc(LV.q)}"></div><div id="lrows"></div>`;
   drawLiveRows();
 }
 function drawLiveRows() {
   const box = $('#lrows'); if (!box) return;
-  const q = plain(LV.q), all = LB().props.filter((p) => p.e === LV.game && canLive(p) && (!q || plain(p.p).includes(q))).map((p) => [p, nowFor(p)]), g = LV.games[LV.game], loading = g?.state !== 'pre' && !LV.box[LV.game];
-  if (!all.length) return void (box.innerHTML = empty('No players found', 'Try another name.'));
+  const q = plain(LV.q), all = LB().props.filter((p) => p.e === LV.game && canLive(p) && (!LV.cat || catOf(p) === LV.cat) && (!q || plain(p.p).includes(q))).map((p) => [p, nowFor(p)]), g = LV.games[LV.game], loading = g?.state !== 'pre' && !LV.box[LV.game];
+  if (!all.length) return void (box.innerHTML = empty(q ? 'No players found' : `No ${LV.cat.toLowerCase()} props`, q ? 'Try another name.' : 'Books did not post any for this game.'));
   if (LV.view === 'open' && !q) {
-    const open = all.filter(([p, n]) => n?.ready && n.c && n.g.state === 'in' && n.cur <= p.l && n.c.over > 0.12 && n.c.over < 0.88).sort((x, y) => Math.abs(x[1].c.over - 0.5) - Math.abs(y[1].c.over - 0.5));
-    box.innerHTML = !open.length ? empty(loading ? 'Loading' : g?.state === 'in' ? 'Nothing close right now' : g?.state === 'post' ? 'Game over' : 'Not started yet', g?.state === 'pre' || !g ? 'Players and pregame lines are under each team.' : 'See every player under each team.') :
-      `<p class="dim sm" style="margin-bottom:10px">Closest calls first. The chance is for the over at the pregame line.</p><div class="card">${open.slice(0, LV.shown).map(([p, n]) => { const [c, t] = lean(p, n); return `<button class="item" data-lp="${esc(p.i)}">${av(p, LB().ev[p.e])}<span><span class="name">${esc(p.p)}</span><span class="l">${esc(lab(p.k, p.m))}</span><span class="m"><b>${n.cur}</b> of ${p.l}${n.td ? '' : `, ${needs(n, p.l, 0).toLowerCase()}`}</span></span><span class="hit"><b class="num ${c}">${t}</b><small>${n.td ? 'to score' : 'over'}</small></span></button>`; }).join('')}</div>${open.length > LV.shown ? '<button class="btn alt" data-act="lmore">Show more</button>' : ''}`;
+    const live = all.filter(([, n]) => n?.ready && n.g.state === 'in'), open = live.filter(([p, n]) => n.c && n.cur <= p.l && n.c.over > 0.05 && n.c.over < 0.95), near = (xs) => [...xs].sort((x, y) => Math.abs(x[1].c.over - 0.5) - Math.abs(y[1].c.over - 0.5));
+    const line = ([p, n]) => { const [c, t] = lean(p, n); return `<button class="item" data-lp="${esc(p.i)}">${av(p, LB().ev[p.e])}<span><span class="name">${esc(p.p)}</span><span class="m">${n.td ? `${esc(lab(p.k, p.m))}, ${n.cur ? `<b>${n.cur}</b> so far` : 'none yet'}` : `<b>${n.cur}</b> of ${p.l} ${esc(low(lab(p.k, p.m)))}${n.cur > p.l ? '' : `, ${needs(n, p.l, 0).toLowerCase()}`}`}</span></span><span class="hit"><b class="num ${c}">${t}</b><small>${!n.c || t === 'Hit' ? '' : n.td ? 'to score' : 'over'}</small></span></button>`; };
+    const group = (t, xs, more = '') => (xs.length ? `<div class="ghead"><h2>${t}</h2>${more}</div><div class="card">${xs.map(line).join('')}</div>` : '');
+    let html = '';
+    if (!LV.cat) html = CATS[LB().ev[LV.game].k].map(([n]) => { const xs = near(open.filter(([p]) => catOf(p) === n)); return group(n, xs.slice(0, 3), xs.length > 3 ? `<button class="see" data-lcat="${esc(n)}">See all ${xs.length}</button>` : ''); }).join('');
+    else {
+      const by = (f, dir) => open.filter(([, n]) => f(n.c.over)).sort((x, y) => dir * (x[1].c.over - y[1].c.over));
+      const td = open[0]?.[1].td;
+      html = td ? group('Most likely to score', by(() => true, -1)) : group('Leaning over', by((o) => o >= 0.6, -1)) + group('Toss-ups', near(open.filter(([, n]) => n.c.over > 0.4 && n.c.over < 0.6))) + group('Leaning under', by((o) => o <= 0.4, 1));
+      html += group('Tracking only', live.filter(([p, n]) => !n.c && n.cur <= p.l).sort((x, y) => y[1].cur / y[0].l - x[1].cur / x[0].l)) + group('Already hit', live.filter(([p, n]) => n.cur > p.l));
+    }
+    box.innerHTML = html ? `<p class="dim sm">${LV.cat === 'Touchdowns' ? 'Touchdown chances are rough estimates.' : LV.cat ? 'The chance is for the over at the pregame line.' : 'Closest calls in each category.'}</p>${html}` : empty(loading ? 'Loading' : g?.state === 'in' ? 'Nothing left in play here' : g?.state === 'post' ? 'Game over' : 'Not started yet', g?.state === 'pre' || !g ? 'Players and pregame lines are under each team.' : 'See every player under each team.');
     return;
   }
   const by = new Map();
@@ -363,9 +378,10 @@ document.addEventListener('click', async (ev) => {
   const b = ev.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
   if (d.tab) { tab = d.tab; shown = 40; draw(); scrollTo(0, 0); if (tab === 'live') { if (b.hasAttribute('aria-current')) { LV.game = null; draw(); } pollLive(true); } if (tab === 'bets') { await settle(); if (tab === 'bets') drawBets(); } }
   else if (d.date) { date = d.date; F.game = F.market = ''; F.sport = 'all'; shown = 40; await load1(date); draw(); }
-  else if (d.lg != null) { Object.assign(LV, { game: d.lg, view: LV.games[d.lg]?.state === 'in' ? 'open' : 'away', q: '', shown: 15, wide: {}, y: scrollY }); drawLive(); scrollTo(0, 0); pollLive(true); }
+  else if (d.lg != null) { Object.assign(LV, { game: d.lg, cat: '', view: LV.games[d.lg]?.state === 'in' ? 'open' : 'away', q: '', shown: 15, wide: {}, y: scrollY }); drawLive(); scrollTo(0, 0); pollLive(true); }
   else if (d.lback) { LV.game = null; drawLive(); scrollTo(0, LV.y || 0); }
   else if (d.lview) { LV.view = d.lview; LV.shown = 15; LV.q = ''; drawLive(); }
+  else if (d.lcat != null) { const x = b.closest('.scroll')?.scrollLeft; LV.cat = d.lcat; drawLive(); const c = $('[data-lcat][aria-pressed=true]'); if (x != null) c.parentElement.scrollLeft = x; else { c.scrollIntoView({ block: 'nearest', inline: 'center' }); scrollTo(0, 0); } }
   else if (d.lx) { LV.wide[d.lx] = 1; drawLiveRows(); }
   else if (d.lp) openLive(d.lp);
   else if (d.ls != null) { LV.form.side = +d.ls; drawCheck(); }
