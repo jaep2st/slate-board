@@ -64,3 +64,4 @@ label input{color:var(--ink);font-weight:600;margin-top:4px}
 .legs{margin:12px -14px 0;border-top:1px solid var(--line)}.legs .item:last-child{border-bottom:1px solid var(--line)}
 
 .count{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:6px}.count button{min-height:44px;font-weight:600;color:var(--go);white-space:nowrap}
+.item .l b{font-weight:700}.item .hit b{white-space:nowrap}

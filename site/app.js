@@ -212,7 +212,7 @@ function drawMore() {
 }
 
 /* Live tab: scores and box scores come straight from ESPN to this page, so nothing here uses the odds feed. */
-const LV = { games: {}, box: {}, game: null, view: 'open', cat: '', wide: {}, q: '', shown: 15, form: null, at: 0, err: 0 };
+const LV = { games: {}, box: {}, boxAt: {}, tab: null, pick: '', stat: '', more: 8, game: null, view: 'open', cat: '', wide: {}, q: '', shown: 15, form: null, at: 0, err: 0 };
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/';
 const LB = () => boards[etNow()] || { ev: {}, props: [] };
 const liveEv = () => Object.entries(LB().ev).filter(([, e]) => LIVE[e.k]);
@@ -234,22 +234,26 @@ async function pollLive(now) {
       const j = await grab(`${LIVE[k].path}/scoreboard?limit=100&dates=${ymd}`);
       for (const x of j.events || []) { const g = { ...gameState(k, x.competitions[0], x.status), id: x.id }, m = evs.find(([, e]) => e.k === k && sameGame(g, e)); if (m) LV.games[m[0]] = g; }
     }));
-    const want = new Set([LV.game, LV.form?.p.e, ...openLiveBets().map((b) => LB().props.find((p) => p.i === b.id)?.e), ...livePicks().map((v) => v.p.e)]
-      .filter((e) => e && LV.games[e] && LV.games[e].state !== 'pre' && !(LV.games[e].state === 'post' && LV.box[e]?.game.state === 'post')));
-    await Promise.all([...want].slice(0, 8).map(async (e) => { const k = LB().ev[e].k, b = readSummary(k, await grab(`${LIVE[k].path}/summary?event=${LV.games[e].id}`)); if (b) LV.box[e] = b; }));
+    const first = !LV.ok; if (first) { LV.ok = Date.now(); if (tab === 'live' && !$('#sheet').open) drawLive(); }
+    const due = (e) => e && LV.games[e] && LV.games[e].state !== 'pre' && !(LV.games[e].state === 'post' && LV.box[e]?.game.state === 'post');
+    const must = [...new Set([LV.game, LV.pick, LV.form?.p.e, ...openLiveBets().map((b) => LB().props.find((p) => p.i === b.id)?.e), ...(liveTab() === 'track' ? livePicks().map((v) => v.p.e) : [])])].filter(due);
+    const rest = liveTab() === 'now' ? evs.map(([e]) => e).filter((e) => due(e) && LV.games[e].state === 'in' && !must.includes(e)).sort((x, y) => (LV.boxAt[x] || 0) - (LV.boxAt[y] || 0)) : [], fresh = rest.filter((e) => !LV.boxAt[e]).length;
+    const got = await Promise.allSettled([...must, ...rest.slice(0, Math.max(3, fresh))].slice(0, 14).map(async (e) => { const k = LB().ev[e].k, b = readSummary(k, await grab(`${LIVE[k].path}/summary?event=${LV.games[e].id}`)); if (b) { LV.box[e] = b; LV.boxAt[e] = Date.now(); } }));
+    if (got.length && got.every((x) => x.status === 'rejected')) throw got[0].reason;
     LV.err = 0; LV.ok = Date.now();
   } catch (x) { LV.err++; console.warn('Live update failed', x); }
   if (tab === 'live') { if ($('#sheet').open && LV.form) showCheck(); else if (document.activeElement?.id === 'lq') drawLiveRows(); else drawLive(); }
   clearTimeout(pollLive.t); pollLive.t = setTimeout(pollLive, 25e3);
 }
 
+const means = new Map(), meanOf = (fit, l, b) => { const k = `${fit}|${l}|${b}`; if (!means.has(k)) means.set(k, meanFrom(fit, l, b)); return means.get(k); };
 /** What a player has right now, plus the live chance at a line. */
 function nowFor(p, line = p.l) {
   const g = LV.games[p.e], box = LV.box[p.e], [val, fit] = LIVE[p.k].m[p.m];
   if (!g) return null;
-  const who = box && (box.players.get(plain(p.p)) || [...box.players.values()].find((x) => p.pid === 'espn:' + x.id)), gm = box?.game && box.game.left <= g.left ? box.game : g;
+  const who = box && (box.players.get(plain(p.p)) || [...box.players.values()].find((x) => p.pid === 'espn:' + x.id)), gm = box?.game && !(g.state === 'post' && box.game.state !== 'post') ? box.game : g; // the clock that goes with these stats
   const cur = who ? val(who.s) : 0, home = who ? who.home : p.hm, lead = home == null ? 0 : (home ? 1 : -1) * (gm.home.s - gm.away.s), base = p.lv ? null : p.q ?? p.f, td = fit === 'td';
-  const mu = base == null || !fit ? null : td ? (p.l === 0.5 ? -Math.log(1 - Math.min(0.95, base)) : null) : meanFrom(fit, p.l, Math.min(0.97, Math.max(0.03, base)));
+  const mu = base == null || !fit ? null : td ? (p.l === 0.5 ? -Math.log(1 - Math.min(0.95, base)) : null) : meanOf(fit, p.l, Math.min(0.97, Math.max(0.03, base)));
   let tdx = {};
   if (td && mu) { // role and usual touches, from the player's other props
     const av = (m) => LB().props.find((x) => x.e === p.e && x.p === p.p && x.m === m)?.av, car = av('player_rush_attempts'), rec = av('player_receptions'), s = who?.s || {}, C1 = car ?? s.car ?? 0, R1 = rec ?? s.rec ?? 0;
@@ -257,13 +261,13 @@ function nowFor(p, line = p.l) {
     if (tdx.role === 'qb') tdx.usual = null;
   }
   const c = mu ? chance({ ...tdx, sport: p.k, market: p.m, mu, now: cur, left: gm.left, line, lead, starter: who ? who.starter : p.lu?.[0] !== 'bench' }) : null;
-  return { g: gm, who, cur, c, td, warn: warnings(p.k, gm, who), ready: !!box };
+  return { g: gm, who, cur, c, td, warn: warnings(p.k, gm, who), ready: !!box && !(g.state === 'post' && box.game.state !== 'post') };
 }
 const clock = (g) => (g.state === 'post' ? 'Final' : g.state === 'pre' ? 'Not started' : g.detail), score = (g) => `${g.away.a} ${g.away.s}, ${g.home.a} ${g.home.s}`;
 function needs(n, line, side) {
   if (n.g.state === 'post') return n.cur === line ? 'Push' : n.cur > line === !side ? 'Hit' : 'Missed';
   if (!side) return n.cur > line ? 'Already there' : `Needs ${Math.floor(line) + 1 - n.cur} more`;
-  return n.cur > line ? 'Went over' : `${Math.floor(line) - n.cur} to spare`;
+  return n.cur > line ? 'Went over' : Math.floor(line) - n.cur ? `${Math.floor(line) - n.cur} to spare` : 'One more loses it';
 }
 function track(p, side, line, extra = '') {
   const n = nowFor(p, line), e = LB().ev[p.e]; if (!n) return '';
@@ -276,24 +280,74 @@ function targets() {
   const up = LB().props.filter((p) => !p.off && canLive(p) && p.f != null && !p.fe && !begun(LB().ev[p.e])).map((p) => mkView(p, C())), seen = new Set();
   return [...pickBest(up, C()), ...pickBest(up, C(), 'value', true)].filter((v) => !seen.has(v.p.p) && seen.add(v.p.p)).slice(0, 8).map((v) => { const d = Math.max(dec(price(v.prob, 0, -110).need), 1.005 / v.fair) - 1; return { v, need: d >= 0.9999 ? Math.ceil(d * 100 - 1e-6) : -Math.floor(100 / d) }; }); // a 5% cushion, and better than the fair price too
 }
+const liveOn = () => liveEv().filter(([k]) => LV.games[k]?.state === 'in');
+const liveTab = () => LV.tab || ((LV.ok ? liveOn().length : liveEv().some(([, e]) => begun(e) && e.st !== 'f')) ? 'now' : 'next');
+/** The live line that still leaves a 5% cushion at -110: the highest one for an over, the lowest for an under. */
+function lineFor(p, side) {
+  const cur = nowFor(p).cur, at = (i) => Math.floor(cur) + 0.5 + i, ok = (i) => { const c = nowFor(p, at(i)).c; return (side ? c.under : c.over) >= 0.55; };
+  if (!side) { if (!ok(0)) return null; let lo = 0, hi = 512; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (ok(m)) lo = m; else hi = m; } return at(lo); }
+  let lo = -1, hi = 512; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (ok(m)) hi = m; else lo = m; } return at(hi);
+}
+/**
+ * Plays to look for right now. Books build live lines from their pregame number, so a side they priced too cheaply
+ * before the game is where a live edge is most likely. Skips anyone hurt, not playing, or in a game that is out of hand.
+ */
+function plays() {
+  const on = new Set(liveOn().map(([k]) => k)), out = [];
+  for (const p of LB().props) {
+    if (!on.has(p.e) || !canLive(p) || p.lv || p.inj || p.n < 8 || p.fe || (p.nb || 0) < 3 || !p.tm || !LIVE[p.k].m[p.m][1]) continue;
+    const td = LIVE[p.k].m[p.m][1] === 'td'; if (td && p.l !== 0.5) continue;
+    const v = mkView(p, { ...C(), ...(td ? { side: 0 } : {}) });
+    if (!(v.edge >= 0.01) || (v.side && p.to && p.k.startsWith('basketball'))) continue;
+    out.push(v);
+  }
+  return out.sort((a, b) => b.edge - a.edge);
+}
+function playable(v) {
+  const n = nowFor(v.p); if (!n?.ready || !n.c || n.g.state !== 'in' || n.g.left < 0.06) return null;
+  const lead = Math.abs(n.g.home.s - n.g.away.s), nba = v.p.k === 'basketball_nba';
+  if (n.who?.gone || n.who?.hurt || n.who?.dnp || (!n.who && n.g.left < 0.75) || (nba ? n.g.left <= 0.5 && lead >= 15 : n.g.left <= 0.35 && lead >= 17)) return null;
+  if (n.td) { const odds = n.cur ? null : price(n.c.over, 0, -110).need; return odds == null || odds > 1000 ? null : { v, n, odds }; }
+  const line = lineFor(v.p, v.side); return line == null ? null : { v, n, line };
+}
+const STATS = () => [...new Set(liveOn().flatMap(([, e]) => CATS[e.k].map(([c]) => c)))].filter((c) => c !== 'Defense');
+function drawNow() {
+  const on = liveOn(), mine = openLiveBets(); if (LV.pick && !on.some(([k]) => k === LV.pick)) LV.pick = ''; if (LV.stat && !STATS().includes(LV.stat)) LV.stat = '';
+  if (!on.length) { const nx = liveEv().filter(([k, e]) => !begun(e) && LV.games[k]?.state !== 'post').sort((x, y) => (x[1].t < y[1].t ? -1 : 1))[0]; return LV.ok ? empty('Nothing live right now', nx ? `Next is ${game(nx[1])} at ${when(nx[1])}.` : 'No more NBA or NFL games today.') : empty('Loading', 'Getting live scores.'); }
+  const seen = new Set(), list = [], waiting = on.some(([k]) => !LV.box[k]); let extra = 0;
+  for (const v of plays()) {
+    if ((LV.pick && v.p.e !== LV.pick) || (LV.stat && catOf(v.p) !== LV.stat)) continue;
+    const who = v.p.e + v.p.p; if (!LV.stat && seen.has(who)) continue; // best one per player unless a stat is picked
+    const x = playable(v); if (!x) continue; seen.add(who); if (list.length >= LV.more) { extra = 1; break; } list.push(x);
+  }
+  const bet = mine.map((b) => { const p = LB().props.find((x) => x.i === b.id), n = p && nowFor(p, b.line); if (!n) return ''; const c = n.c && n.g.state === 'in' ? (b.side ? n.c.under : n.c.over) : null; return `<button class="item" data-lp="${esc(p.i)}">${av(p, LB().ev[p.e])}<span><span class="name">${esc(p.p)}</span><span class="l">${esc(pickText(p.m, p.k, b.side, b.line))}</span><span class="m">Has <b>${n.ready ? n.cur : '–'}</b> · ${n.ready ? needs(n, b.line, b.side) : 'Loading'} · ${esc(clock(n.g))}</span></span><span class="hit"><b class="num ${c == null ? '' : c >= 0.5 ? 'go' : 'no'}">${c == null ? '' : pct(c)}</b><small>${c == null ? '' : 'chance'}</small></span></button>`; }).join('');
+  const one = ({ v, n, line, odds }) => { const p = v.p; return `<button class="item" data-lp="${esc(p.i)}" data-side="${v.side}" data-line="${line ?? p.l}">${av(p, LB().ev[p.e])}<span><span class="name">${esc(p.p)}</span><span class="l">${esc(lab(p.k, p.m))}, has <b>${n.cur}</b></span><span class="m">${esc(clock(n.g))} · ${n.td ? `${pct(n.c.over)} chance` : `line was ${p.l}`}</span></span><span class="hit"><b class="num go">${n.td ? am(odds) : `${v.side ? 'Under' : 'Over'} ${line}`}</b><small>${n.td ? 'or better' : v.side ? 'or higher' : 'or lower'}</small></span></button>`; };
+  return `${bet ? `<h2>Your bets</h2><div class="card">${bet}</div>` : ''}
+  <div class="scroll" style="padding-bottom:4px">${[['', 'All live games'], ...on.map(([k]) => [k, score(LV.games[k])])].map(([k, n]) => `<button class="chip" data-lpick="${esc(k)}" aria-pressed="${LV.pick === k}">${esc(n)}</button>`).join('')}</div>
+  <div class="scroll" style="padding-top:4px">${['', ...STATS()].map((c) => `<button class="chip" data-lstat="${esc(c)}" aria-pressed="${LV.stat === c}">${c || 'Best of all'}</button>`).join('')}</div>
+  <div class="ghead" style="margin-top:6px"><h2>Look for these</h2>${LV.pick ? `<button class="see" data-lg="${esc(LV.pick)}">Every player</button>` : ''}</div>
+  <p class="dim sm" style="margin-bottom:10px">Open your book's live lines. If it has the line shown or better at about -110, it is worth a look. Tap to check the exact price.</p>
+  ${list.length ? `<div class="card">${list.map(one).join('')}</div>${extra ? '<button class="btn alt" data-act="lplays">Show more</button>' : ''}` : `<div class="card">${waiting ? empty('Loading', 'Getting player stats.') : empty('Nothing worth chasing here', LV.pick || LV.stat ? 'Try another game or stat.' : 'Waiting is a good play. This changes as games move.')}</div>`}
+  <p class="dim sm" style="margin:12px 0">The app cannot see live odds, only what would be a good one. Stats can be up to a minute behind, so check the score first. Live bets today: ${liveUsed().toFixed(2)} of ${cfg.liveCap}u.</p>`;
+}
+function drawNext() {
+  const T = targets().map((x) => ({ ...x, ok: dec(x.v.best) >= dec(x.need) })), soon = liveEv().filter(([k, e]) => !begun(e) && !e.st && (LV.games[k]?.state ?? 'pre') === 'pre').sort((x, y) => (x[1].t < y[1].t ? -1 : 1));
+  const one = ({ v, need: n, ok }) => `<button class="item" data-open="${esc(v.p.i)}" data-live="1">${av(v.p, LB().ev[v.p.e])}<span><span class="name">${esc(v.p.p)}</span><span class="l">${esc(pickText(v.p.m, v.p.k, v.side, v.p.l))}</span><span class="m">${when(LB().ev[v.p.e])} · ${ok ? `good to ${am(n)}` : `now ${am(v.best)} ${esc(meta.books[v.book])}`}</span></span><span class="hit"><b class="num ${ok ? 'go' : ''}">${am(ok ? v.best : n)}</b><small>${ok ? esc(meta.books[v.book]) : 'or better'}</small></span></button>`;
+  const group = (t, s, xs) => (xs.length ? `<h2>${t}</h2><p class="dim sm" style="margin-bottom:10px">${s}</p><div class="card">${xs.map(one).join('')}</div>` : '');
+  return (group('Good price now', 'Before the game starts, at the book shown.', T.filter((x) => x.ok)) + group('Wait for these', 'Close, but the price is a little short. Bet only at the odds shown or better.', T.filter((x) => !x.ok)) || empty('Nothing close yet', 'Prices to watch show up here before games.')) +
+    (soon.length ? `<h2>Coming up</h2><div class="card">${soon.map(([k, e]) => `<button class="item" data-lg="${esc(k)}"><span class="dot"></span><span><span class="name">${game(e)}</span><span class="m">${esc(meta.sports[e.k])} · ${when(e)}</span></span>${ico(I.r)}</button>`).join('')}</div>` : '');
+}
+function drawTrack() {
+  const mine = openLiveBets(), picks = livePicks().filter((v) => ['in', 'post'].includes(LV.games[v.p.e]?.state) && !mine.some((b) => b.id === v.p.i)), done = liveEv().filter(([k]) => LV.games[k]?.state === 'post');
+  return `${mine.length ? `<h2>Your bets</h2>${mine.map((b) => { const p = LB().props.find((x) => x.i === b.id); return p ? track(p, b.side, b.line, `<span class="tag">${am(b.price)}, ${b.units}u${b.live ? ', live' : ''}</span>`) : ''; }).join('')}` : ''}
+  ${picks.length ? `<h2>Today's picks</h2>${picks.map((v) => track(v.p, v.side, v.p.l)).join('')}` : ''}${!mine.length && !picks.length ? empty('Nothing to track yet', 'Your bets and today\'s picks show up here once their games start.') : ''}
+  ${done.length ? `<h2>Finished</h2><div class="card">${done.map(([k, e]) => `<button class="item" data-lg="${esc(k)}"><span class="dot"></span><span><span class="name">${esc(score(LV.games[k]))}</span><span class="m">${esc(meta.sports[e.k])} · Final</span></span>${ico(I.r)}</button>`).join('')}</div>` : ''}`;
+}
 function drawLive() {
-  if (LV.game && LB().ev[LV.game]) return drawGame();
-  const B = LB(), ord = ([k]) => ({ in: 0, post: 2 }[LV.games[k]?.state] ?? 1), evs = liveEv().sort((x, y) => ord(x) - ord(y) || (x[1].t < y[1].t ? -1 : 1)), on = evs.filter(([k]) => LV.games[k]?.state === 'in'), mine = openLiveBets(), T = targets();
-  const picks = livePicks().filter((v) => LV.games[v.p.e]?.state === 'in' && !mine.some((b) => b.id === v.p.i));
-  const say = LV.err > 1 ? 'Live scores are not loading. Trying again.' : !LV.ok ? 'Loading live scores…' : on.length ? 'Scores refresh about every 25 seconds.' : '';
-  $('#main').innerHTML = `${say ? `<p class="dim sm">${say}</p>` : ''}
-  ${!evs.length ? empty('No NBA or NFL games today', 'Live tracking covers the NBA and NFL for now.') : ''}
-  ${mine.length ? `<h2>Your bets</h2>${mine.map((b) => { const p = B.props.find((x) => x.i === b.id); return p ? track(p, b.side, b.line, `<span class="tag">${am(b.price)}, ${b.units}u${b.live ? ', live' : ''}</span>`) : ''; }).join('')}` : ''}
-  ${picks.length ? `<h2>Today's picks</h2>${picks.map((v) => track(v.p, v.side, v.p.l)).join('')}` : ''}
-  ${evs.length ? `<h2>Check a live price</h2><p class="dim sm" style="margin-bottom:10px">Tap a game, then a player's stat, and enter what your book is offering.</p><div class="card">${evs.map(([k, e]) => {
-    const g = LV.games[k], going = g && g.state !== 'pre';
-    return `<button class="item" data-lg="${esc(k)}"><span class="dot ${g?.state === 'in' ? 'on' : ''}"></span><span><span class="name">${going ? esc(score(g)) : game(e)}</span><span class="m">${esc(meta.sports[e.k])} · ${going ? esc(clock(g)) : when(e)}</span></span>${ico(I.r)}</button>`;
-  }).join('')}</div>` : ''}
-  ${T.length ? `<h2>Prices to wait for</h2><p class="dim sm" style="margin-bottom:10px">Before the game, only bet these at the odds shown or better. Once it starts, use the check above, because the number changes.</p><div class="card">${T.map(({ v, need: n }) => {
-    const ok = dec(v.best) >= dec(n);
-    return `<button class="item" data-open="${esc(v.p.i)}" data-live="1">${av(v.p, B.ev[v.p.e])}<span><span class="name">${esc(v.p.p)}</span><span class="l">${esc(pickText(v.p.m, v.p.k, v.side, v.p.l))}</span><span class="m">Now <b>${am(v.best)}</b> ${esc(meta.books[v.book])} · ${when(B.ev[v.p.e])}</span></span><span class="hit"><b class="num ${ok ? 'go' : ''}">${am(n)}</b><small>${ok ? 'good now' : 'or better'}</small></span></button>`;
-  }).join('')}</div>` : ''}
-  <p class="dim sm" style="margin:16px 0">Live bets today: ${liveUsed().toFixed(2)} of ${cfg.liveCap}u. The chances were tested on this season's games, but not against live odds. Books see plays before we do.</p>`;
+  if (LV.game && LB().ev[LV.game]) { const x = [...document.querySelectorAll('#main .scroll')].map((s) => s.scrollLeft); drawGame(); [...document.querySelectorAll('#main .scroll')].forEach((s, i) => (s.scrollLeft = x[i] || 0)); return; }
+  const at = [...document.querySelectorAll('#main .scroll')].map((s) => s.scrollLeft), tb = liveTab();
+  $('#main').innerHTML = `${seg('ltab', tb, [['now', 'Right now'], ['next', 'Next up'], ['track', 'Tracking']])}${LV.err > 1 ? '<p class="dim sm" style="margin-top:12px">Live scores are not loading. Trying again.</p>' : ''}${!liveEv().length ? empty('No NBA or NFL games today', 'Live tracking covers the NBA and NFL for now.') : { now: drawNow, next: drawNext, track: drawTrack }[tb]()}`;
+  [...document.querySelectorAll('#main .scroll')].forEach((s, i) => (s.scrollLeft = at[i] || 0));
 }
 /* One game: what is still undecided, or every player by team with their stats side by side. */
 const SHORT = { 'Pts+Reb+Ast': 'P+R+A', 'Pts+Reb': 'P+R', 'Pts+Ast': 'P+A', 'Reb+Ast': 'R+A', 'Blk+Stl': 'Blk+Stl', 'Receiving yards': 'Rec yds', 'Rush yards': 'Rush yds', 'Pass yards': 'Pass yds', 'Rush attempts': 'Carries', 'Pass attempts': 'Attempts', 'Rush+Rec yards': 'Rush+Rec', 'Pass+Rush yards': 'Pass+Rush', Receptions: 'Catches', Interceptions: 'INTs', '3-pointers': '3s', Turnovers: 'TOs', 'Anytime TD': 'Any TD' };
@@ -315,7 +369,7 @@ function lean(p, n) {
 const tile = ([p, n]) => { const [c, t] = lean(p, n); return `<button class="tile ${t === 'Hit' ? 'done' : ''}" data-lp="${esc(p.i)}"><span>${esc(SHORT[lab(p.k, p.m)] || lab(p.k, p.m))}</span><b class="num">${n?.ready ? n.cur : '–'}<i>/${p.l}</i></b><small class="${c}">${t || '&nbsp;'}</small></button>`; };
 function drawGame() {
   const e = LB().ev[LV.game], g = LV.games[LV.game], going = g && g.state !== 'pre', W = going ? warnings(e.k, g, null) : [];
-  $('#main').innerHTML = `<button class="back" data-lback="1">${ico(I.l)}All games</button>
+  $('#main').innerHTML = `<button class="back" data-lback="1">${ico(I.l)}Live</button>
   <div class="card scorebox"><div><b class="num">${going ? g.away.s : ''}</b>${esc(g?.away.a || code(e, false))}</div><div class="dim sm">${going ? esc(clock(g)) : when(e)}</div><div><b class="num">${going ? g.home.s : ''}</b>${esc(g?.home.a || code(e, true))}</div></div>
   ${W.map(([c, t]) => `<span class="tag ${c}" style="margin:0 0 10px">${esc(t)}</span>`).join('')}
   ${seg('lview', LV.view, [['open', 'In play'], ['away', esc(g?.away.a || code(e, false))], ['home', esc(g?.home.a || code(e, true))]])}
@@ -353,10 +407,10 @@ function drawLiveRows() {
 }
 
 /* The live price check. */
-function openLive(id) {
+function openLive(id, side, at) {
   const p = LB().props.find((x) => x.i === id); if (!p) return;
   const mine = openLiveBets().find((b) => b.id === id), v = mkView(p, C());
-  date = etNow(); LV.form = { n: 10, p, side: LIVE[p.k].m[p.m][1] === 'td' ? 0 : mine ? mine.side : v.side, line: String(p.l), odds: '', units: '0.25' };
+  date = etNow(); LV.form = { n: 10, p, side: LIVE[p.k].m[p.m][1] === 'td' ? 0 : side ?? (mine ? mine.side : v.side), line: String(at ?? p.l), odds: '', units: '0.25' };
   drawCheck(); const s = $('#sheet'); if (!s.open) s.showModal(); s.scrollTop = 0; pollLive(true);
 }
 function drawCheck() {
@@ -431,7 +485,11 @@ document.addEventListener('click', async (ev) => {
   else if (d.lview) { LV.view = d.lview; LV.shown = 15; LV.q = ''; drawLive(); }
   else if (d.lcat != null) { const x = b.closest('.scroll')?.scrollLeft; LV.cat = d.lcat; drawLive(); const c = $('[data-lcat][aria-pressed=true]'); if (x != null) c.parentElement.scrollLeft = x; else { c.scrollIntoView({ block: 'nearest', inline: 'center' }); scrollTo(0, 0); } }
   else if (d.lx) { LV.wide[d.lx] = 1; drawLiveRows(); }
-  else if (d.lp) openLive(d.lp);
+  else if (d.lp) openLive(d.lp, d.side == null ? undefined : +d.side, d.line);
+  else if (d.ltab) { LV.tab = d.ltab; drawLive(); scrollTo(0, 0); pollLive(true); }
+  else if (d.lpick != null) { LV.pick = d.lpick; LV.more = 8; drawLive(); pollLive(true); }
+  else if (d.lstat != null) { LV.stat = d.lstat; LV.more = 8; drawLive(); }
+  else if (d.act === 'lplays') { LV.more += 12; drawLive(); }
   else if (d.ls != null) { LV.form.side = +d.ls; drawCheck(); }
   else if (d.act === 'lmore') { LV.shown += 40; drawLiveRows(); }
   else if (d.live) { date = etNow(); LV.form = null; openSheet(d.open); }
