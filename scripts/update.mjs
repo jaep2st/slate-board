@@ -85,12 +85,12 @@ async function refreshOdds(k, s) {
   const up = events(k).filter((e) => { const t = Date.parse(e.t); return t > NOW && etDate(t) <= addDays(today, 1); });
   // Games that kicked off before the board ever saw them get one catch-up try.
   state.late ||= {};
-  const missed = events(k).filter((e) => { const t = Date.parse(e.t); return !e.dup && t <= NOW && t > NOW - 4.5 * H && !boards[etDate(t)]?.ev?.[k + ':' + e.id] && !state.late[e.id]; });
+  const missed = events(k).filter((e) => { const t = Date.parse(e.t); return !e.dup && t <= NOW && t > NOW - 4.5 * H && (boards[etDate(t)]?.ev?.[k + ':' + e.id]?.late ?? 'live') === 'live' && !(boards[etDate(t)]?.ev?.[k + ':' + e.id] && !boards[etDate(t)].ev[k + ':' + e.id].late) && state.late[e.id] !== 2; });
   if (!up.length && !missed.length) return;
   const soon = Math.min(NOW + 9 * 24 * H, ...up.map((e) => Date.parse(e.t))) - NOW, age = NOW - (state.odds[k] || 0);
   const every = soon < 3 * H ? 0.4 * H : soon < 14 * H ? 0.9 * H : 4 * H;
   if (age < every * thrift() && !missed.length) return;
-  const params = { markets: Object.keys(s.markets).join(','), bookmakers: Object.keys(BOOKS).join(',') };
+  const params = { markets: Object.keys(s.markets).join(','), bookmakers: Object.keys(BOOKS).join(','), ...(missed.length ? { includePregameOnly: 'true' } : {}) };
   let rows;
   try { rows = list(await api(`/sports/${k}/odds`, params)); }
   catch (e) { if (e.status === 400 || e.status === 422) rows = list(await api(`/sports/${k}/odds`, { markets: params.markets })); else throw e; }
@@ -100,10 +100,10 @@ async function refreshOdds(k, s) {
     const t = Date.parse(ev.commence_time);
     const id = String(ev.id);
     if (missed.some((e) => e.id === id)) {
-      const pre = (ev.bookmakers || []).filter((b) => b.pregame_only), kind = pre.length ? 'pre' : 'live';
-      const r = readEvent({ ...ev, bookmakers: pre.length ? pre : ev.bookmakers }, s, NOW, true);
+      const pre = readEvent({ ...ev, bookmakers: (ev.bookmakers || []).filter((b) => b.pregame_only) }, s, NOW, true), kind = pre.length ? 'pre' : 'live';
+      const r = pre.length ? pre : readEvent(ev, s, NOW);
       if (r.length) { fresh[k].set(id, r); late[k + ':' + id] = kind; }
-      console.log(`Caught up on ${ev.away_team} at ${ev.home_team}: ${r.length} props, ${kind}`);
+      console.log(`Caught up on ${ev.away_team} at ${ev.home_team}: ${r.length} props, ${kind}, books: ${(ev.bookmakers || []).map((b) => b.key + (b.pregame_only ? '*' : '')).join(' ')}`);
       continue;
     }
     if (!(t > NOW) || etDate(t) > addDays(today, 1)) continue; // otherwise never take in-play prices
@@ -112,8 +112,8 @@ async function refreshOdds(k, s) {
     const r = readEvent(ev, s, NOW);
     if (r.length) fresh[k].set(id, r);
   }
-  for (const e of missed) state.late[e.id] = NOW;
-  for (const i in state.late) if (NOW - state.late[i] > 48 * H) delete state.late[i];
+  for (const i in state.late) if (!d.ev[i] || Date.parse(d.ev[i].t) < NOW - 48 * H) delete state.late[i];
+  for (const e of missed) state.late[e.id] = 2;
   state.odds[k] = NOW; touched.add(k);
 }
 
@@ -244,7 +244,7 @@ function buildBoards(active) {
       const e = ix.byId.get(id) || loadDb(k).ev[id], date = etDate(e.t), key = `${k}:${id}`;
       for (const d of dates) if (d !== date && boards[d].ev[key]) { delete boards[d].ev[key]; boards[d].props = boards[d].props.filter((p) => p.e !== key); } // game moved
       const b = loadBoard(date), now = rows.map((r) => describe(r, k, e, ix)).filter((p) => !p.alt || p.sn?.[0]), ids = new Set(now.map((p) => p.i));
-      const old = b.props.filter((p) => p.e === key && !ids.has(p.i)).map((p) => ({ ...p, off: 1 })); // line taken down
+      const old = b.props.filter((p) => !late[key] && p.e === key && !ids.has(p.i)).map((p) => ({ ...p, off: 1 })); // line taken down
       b.ev[key] = { k, h: e.h, a: e.a, t: e.t, hb: ix.abbr[e.h], ab: ix.abbr[e.a], ...(late[key] ? { late: late[key] } : {}) };
       b.props = b.props.filter((p) => p.e !== key).concat(now, old);
     }
