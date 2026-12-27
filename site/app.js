@@ -174,7 +174,7 @@ function drawMore() {
 }
 
 /* Live tab: scores and box scores come straight from ESPN to this page, so nothing here uses the odds feed. */
-const LV = { games: {}, box: {}, game: null, q: '', shown: 25, form: null, at: 0, err: 0 };
+const LV = { games: {}, box: {}, game: null, view: 'open', wide: {}, q: '', shown: 15, form: null, at: 0, err: 0 };
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/';
 const LB = () => boards[etNow()] || { ev: {}, props: [] };
 const liveEv = () => Object.entries(LB().ev).filter(([, e]) => LIVE[e.k]);
@@ -233,6 +233,7 @@ function targets() {
   return [...pickBest(up, C()), ...pickBest(up, C(), 'value', true)].filter((v) => !seen.has(v.p.p) && seen.add(v.p.p)).slice(0, 8).map((v) => { const d = Math.max(dec(price(v.prob, 0, -110).need), 1.005 / v.fair) - 1; return { v, need: d >= 0.9999 ? Math.ceil(d * 100 - 1e-6) : -Math.floor(100 / d) }; }); // a 5% cushion, and better than the fair price too
 }
 function drawLive() {
+  if (LV.game && LB().ev[LV.game]) return drawGame();
   const B = LB(), ord = ([k]) => ({ in: 0, post: 2 }[LV.games[k]?.state] ?? 1), evs = liveEv().sort((x, y) => ord(x) - ord(y) || (x[1].t < y[1].t ? -1 : 1)), on = evs.filter(([k]) => LV.games[k]?.state === 'in'), mine = openLiveBets(), T = targets();
   const picks = livePicks().filter((v) => LV.games[v.p.e]?.state === 'in' && !mine.some((b) => b.id === v.p.i));
   const say = LV.err > 1 ? 'Live scores are not loading. Trying again.' : !LV.ok ? 'Loading live scores…' : on.length ? 'Scores refresh about every 25 seconds.' : '';
@@ -240,22 +241,56 @@ function drawLive() {
   ${!evs.length ? empty('No NBA or NFL games today', 'Live tracking covers the NBA and NFL for now.') : ''}
   ${mine.length ? `<h2>Your bets</h2>${mine.map((b) => { const p = B.props.find((x) => x.i === b.id); return p ? track(p, b.side, b.line, `<span class="tag">${am(b.price)}, ${b.units}u${b.live ? ', live' : ''}</span>`) : ''; }).join('')}` : ''}
   ${picks.length ? `<h2>Today's picks</h2>${picks.map((v) => track(v.p, v.side, v.p.l)).join('')}` : ''}
-  ${evs.length ? `<h2>Check a live price</h2><p class="dim sm" style="margin-bottom:10px">Pick a game, then a player, and enter what your book is offering.</p><div class="card">${evs.map(([k, e]) => {
+  ${evs.length ? `<h2>Check a live price</h2><p class="dim sm" style="margin-bottom:10px">Tap a game, then a player's stat, and enter what your book is offering.</p><div class="card">${evs.map(([k, e]) => {
     const g = LV.games[k], going = g && g.state !== 'pre';
-    return `<button class="item" data-lg="${esc(k)}" aria-expanded="${LV.game === k}"><span class="dot ${g?.state === 'in' ? 'on' : ''}"></span><span><span class="name">${going ? esc(score(g)) : game(e)}</span><span class="m">${esc(meta.sports[e.k])} · ${going ? esc(clock(g)) : when(e)}</span></span>${ico(LV.game === k ? I.d : I.r)}</button>${LV.game === k ? `<div class="sub"><input type="search" id="lq" placeholder="Player" aria-label="Player" value="${esc(LV.q)}"><div id="lrows"></div></div>` : ''}`;
+    return `<button class="item" data-lg="${esc(k)}"><span class="dot ${g?.state === 'in' ? 'on' : ''}"></span><span><span class="name">${going ? esc(score(g)) : game(e)}</span><span class="m">${esc(meta.sports[e.k])} · ${going ? esc(clock(g)) : when(e)}</span></span>${ico(I.r)}</button>`;
   }).join('')}</div>` : ''}
   ${T.length ? `<h2>Prices to wait for</h2><p class="dim sm" style="margin-bottom:10px">Before the game, only bet these at the odds shown or better. Once it starts, use the check above, because the number changes.</p><div class="card">${T.map(({ v, need: n }) => {
     const ok = dec(v.best) >= dec(n);
     return `<button class="item" data-open="${esc(v.p.i)}" data-live="1">${av(v.p, B.ev[v.p.e])}<span><span class="name">${esc(v.p.p)}</span><span class="l">${esc(pickText(v.p.m, v.p.k, v.side, v.p.l))}</span><span class="m">Now <b>${am(v.best)}</b> ${esc(meta.books[v.book])} · ${when(B.ev[v.p.e])}</span></span><span class="hit"><b class="num ${ok ? 'go' : ''}">${am(n)}</b><small>${ok ? 'good now' : 'or better'}</small></span></button>`;
   }).join('')}</div>` : ''}
   <p class="dim sm" style="margin:16px 0">Live bets today: ${liveUsed().toFixed(2)} of ${cfg.liveCap}u. The chances were tested on this season's games, but not against live odds. Books see plays before we do.</p>`;
-  if (LV.game) drawLiveRows();
+}
+/* One game: what is still undecided, or every player by team with their stats side by side. */
+const SHORT = { 'Pts+Reb+Ast': 'P+R+A', 'Pts+Reb': 'P+R', 'Pts+Ast': 'P+A', 'Reb+Ast': 'R+A', 'Blk+Stl': 'Blk+Stl', 'Receiving yards': 'Rec yds', 'Rush yards': 'Rush yds', 'Pass yards': 'Pass yds', 'Rush attempts': 'Carries', 'Pass attempts': 'Attempts', 'Rush+Rec yards': 'Rush+Rec', 'Pass+Rush yards': 'Pass+Rush', Receptions: 'Catches', Interceptions: 'INTs', '3-pointers': '3s', Turnovers: 'TOs', 'Anytime TD': 'Any TD' };
+const FIRST = ['player_points', 'player_rebounds', 'player_assists', 'player_threes', 'player_pass_yds', 'player_rush_yds', 'player_reception_yds', 'player_receptions', 'player_anytime_td', 'player_pass_tds', 'player_pass_completions', 'player_rush_attempts'];
+const rankOf = (m) => (FIRST.indexOf(m) + 1 || 99);
+/** Hit, or the chance of the over and which way it leans. */
+function lean(p, n) {
+  if (!n?.ready) return ['', '–'];
+  if (n.cur > p.l) return ['go', 'Hit'];
+  if (n.g.state === 'post') return ['no', n.cur === p.l ? 'Push' : 'Missed'];
+  if (n.g.state !== 'in' || !n.c) return ['', ''];
+  const o = n.c.over; return [o >= 0.6 ? 'go' : o <= 0.4 ? 'no' : 'wa', pct(o)];
+}
+const tile = ([p, n]) => { const [c, t] = lean(p, n); return `<button class="tile ${t === 'Hit' ? 'done' : ''}" data-lp="${esc(p.i)}"><span>${esc(SHORT[lab(p.k, p.m)] || lab(p.k, p.m))}</span><b class="num">${n?.ready ? n.cur : '–'}<i>/${p.l}</i></b><small class="${c}">${t || '&nbsp;'}</small></button>`; };
+function drawGame() {
+  const e = LB().ev[LV.game], g = LV.games[LV.game], going = g && g.state !== 'pre', W = going ? warnings(e.k, g, null) : [];
+  $('#main').innerHTML = `<button class="back" data-lback="1">${ico(I.l)}All games</button>
+  <div class="card scorebox"><div><b class="num">${going ? g.away.s : ''}</b>${esc(g?.away.a || code(e, false))}</div><div class="dim sm">${going ? esc(clock(g)) : when(e)}</div><div><b class="num">${going ? g.home.s : ''}</b>${esc(g?.home.a || code(e, true))}</div></div>
+  ${W.map(([c, t]) => `<span class="tag ${c}" style="margin:0 0 10px">${esc(t)}</span>`).join('')}
+  ${seg('lview', LV.view, [['open', 'In play'], ['away', esc(g?.away.a || code(e, false))], ['home', esc(g?.home.a || code(e, true))]])}
+  <div class="find" style="margin:12px 0">${ico(I.s)}<input type="search" id="lq" placeholder="Find a player" aria-label="Find a player" value="${esc(LV.q)}"></div><div id="lrows"></div>`;
+  drawLiveRows();
 }
 function drawLiveRows() {
   const box = $('#lrows'); if (!box) return;
-  const q = plain(LV.q), has = (p) => (LIVE[p.k].m[p.m][1] ? 1 : 0), r = LB().props.filter((p) => p.e === LV.game && canLive(p) && (!q || plain(p.p).includes(q))).map((p) => [p, nowFor(p)])
-    .sort((x, y) => has(y[0]) - has(x[0]) || (y[1]?.cur || 0) / (y[0].l || 1) - (x[1]?.cur || 0) / (x[0].l || 1));
-  box.innerHTML = r.length ? r.slice(0, LV.shown).map(([p, n]) => `<button class="item" data-lp="${esc(p.i)}"><span></span><span><span class="l"><b>${esc(p.p)}</b></span><span class="m">${esc(lab(p.k, p.m))}, ${p.lv ? 'line' : 'pregame line'} ${p.l}</span></span><span class="hit"><b class="num">${n?.ready ? n.cur : '–'}</b><small>${n?.c && n.ready && n.g.state === 'in' ? pct(n.c.over) + (n.td ? ' chance' : ' over') : ''}</small></span></button>`).join('') + (r.length > LV.shown ? '<button class="btn alt" data-act="lmore">Show more</button>' : '') : empty('No players found', 'Try another name.');
+  const q = plain(LV.q), all = LB().props.filter((p) => p.e === LV.game && canLive(p) && (!q || plain(p.p).includes(q))).map((p) => [p, nowFor(p)]), g = LV.games[LV.game], loading = g?.state !== 'pre' && !LV.box[LV.game];
+  if (!all.length) return void (box.innerHTML = empty('No players found', 'Try another name.'));
+  if (LV.view === 'open' && !q) {
+    const open = all.filter(([p, n]) => n?.ready && n.c && n.g.state === 'in' && n.cur <= p.l && n.c.over > 0.12 && n.c.over < 0.88).sort((x, y) => Math.abs(x[1].c.over - 0.5) - Math.abs(y[1].c.over - 0.5));
+    box.innerHTML = !open.length ? empty(loading ? 'Loading' : g?.state === 'in' ? 'Nothing close right now' : g?.state === 'post' ? 'Game over' : 'Not started yet', g?.state === 'pre' || !g ? 'Players and pregame lines are under each team.' : 'See every player under each team.') :
+      `<p class="dim sm" style="margin-bottom:10px">Closest calls first. The chance is for the over at the pregame line.</p><div class="card">${open.slice(0, LV.shown).map(([p, n]) => { const [c, t] = lean(p, n); return `<button class="item" data-lp="${esc(p.i)}">${av(p, LB().ev[p.e])}<span><span class="name">${esc(p.p)}</span><span class="l">${esc(lab(p.k, p.m))}</span><span class="m"><b>${n.cur}</b> of ${p.l}${n.td ? '' : `, ${needs(n, p.l, 0).toLowerCase()}`}</span></span><span class="hit"><b class="num ${c}">${t}</b><small>${n.td ? 'to score' : 'over'}</small></span></button>`; }).join('')}</div>${open.length > LV.shown ? '<button class="btn alt" data-act="lmore">Show more</button>' : ''}`;
+    return;
+  }
+  const by = new Map();
+  for (const x of all) { const home = x[1]?.who ? x[1].who.home : x[0].hm; if (!q && home != null && home !== (LV.view === 'home')) continue; const k = plain(x[0].p); if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+  const use = (xs) => { const s = xs[0][1]?.who?.s; return !s ? -1 : s.min ?? (s.passyd || 0) / 4 + (s.rushyd || 0) + (s.recyd || 0) + 5 * (s.rec || 0) + 0.1; };
+  const ps = [...by.values()].sort((x, y) => use(y) - use(x) || y.length - x.length);
+  box.innerHTML = ps.length ? ps.map((xs) => {
+    xs.sort((x, y) => rankOf(x[0].m) - rankOf(y[0].m)); const p = xs[0][0], n = xs[0][1], w = n?.who, key = plain(p.p), more = xs.length > 4 && !LV.wide[key] && !q, warn = (n?.warn || []).filter(([, t]) => !/Blowout|passing/.test(t));
+    return `<section class="card player"><div class="phead"><b class="name">${esc(p.p)}</b><span class="dim sm">${w?.s.min != null ? `${w.s.min} min` : ''}</span></div>${warn.map(([c, t]) => `<span class="tag ${c}" style="margin:0 6px 8px 0">${esc(t)}</span>`).join('')}<div class="tiles">${xs.slice(0, more ? 4 : 99).map(tile).join('')}</div>${more ? `<button class="morebtn" data-lx="${esc(key)}">${xs.length - 4} more</button>` : ''}</section>`;
+  }).join('') + '<p class="dim sm" style="margin:12px 0">Each box shows the stat now, the pregame line, and the chance of the over. Tap one to check your book\'s live price.</p>' : empty('No props for this team', 'Try the other team.');
 }
 
 /* The live price check. */
@@ -326,9 +361,12 @@ async function copy(t, m) { try { await navigator.clipboard.writeText(t); toast(
 document.addEventListener('click', async (ev) => {
   if (ev.target === $('#sheet')) return $('#sheet').close();
   const b = ev.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
-  if (d.tab) { tab = d.tab; shown = 40; draw(); scrollTo(0, 0); if (tab === 'live') pollLive(true); if (tab === 'bets') { await settle(); if (tab === 'bets') drawBets(); } }
+  if (d.tab) { tab = d.tab; shown = 40; draw(); scrollTo(0, 0); if (tab === 'live') { if (b.hasAttribute('aria-current')) { LV.game = null; draw(); } pollLive(true); } if (tab === 'bets') { await settle(); if (tab === 'bets') drawBets(); } }
   else if (d.date) { date = d.date; F.game = F.market = ''; F.sport = 'all'; shown = 40; await load1(date); draw(); }
-  else if (d.lg != null) { LV.game = LV.game === d.lg ? null : d.lg; LV.q = ''; LV.shown = 25; drawLive(); pollLive(true); }
+  else if (d.lg != null) { Object.assign(LV, { game: d.lg, view: LV.games[d.lg]?.state === 'in' ? 'open' : 'away', q: '', shown: 15, wide: {}, y: scrollY }); drawLive(); scrollTo(0, 0); pollLive(true); }
+  else if (d.lback) { LV.game = null; drawLive(); scrollTo(0, LV.y || 0); }
+  else if (d.lview) { LV.view = d.lview; LV.shown = 15; LV.q = ''; drawLive(); }
+  else if (d.lx) { LV.wide[d.lx] = 1; drawLiveRows(); }
   else if (d.lp) openLive(d.lp);
   else if (d.ls != null) { LV.form.side = +d.ls; drawCheck(); }
   else if (d.act === 'lmore') { LV.shown += 40; drawLiveRows(); }
@@ -364,7 +402,7 @@ document.addEventListener('submit', (ev) => {
 document.addEventListener('input', (e) => {
   const fld = { ll: 'line', lo: 'odds', lu: 'units' }[e.target.id];
   if (fld) { LV.form[fld] = e.target.value; return showCheck(); }
-  if (e.target.id === 'lq') { LV.q = e.target.value; LV.shown = 25; return drawLiveRows(); }
+  if (e.target.id === 'lq') { LV.q = e.target.value; LV.shown = 15; return drawLiveRows(); }
   if (e.target.id === 'q') { F.q = e.target.value; shown = 40; drawList(); } });
 document.addEventListener('change', (e) => {
   const t = e.target, d = t.dataset;
