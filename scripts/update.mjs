@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS } from './config.mjs';
+import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS, PRIOR_FIRST } from './config.mjs';
 import { view, pickBest, pickLong, isStrong, bigPlays, gradePlay } from '../site/core.js';
 import { etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, toMinutes, mainPlayers, learn, norm, decimal, r3 } from './lib.mjs';
 
@@ -255,6 +255,7 @@ async function espnOrders(k) {
   const base = `${process.env.ESPN_BASE || 'https://site.api.espn.com'}/apis/site/v2/sports/${ORDER[k]}`, grab = async (u) => { const r = await fetch(base + u, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(r.status); return r.json(); };
   const last = (s) => norm(s).split(' ').pop(), pair = (h, a) => last(a) + '@' + last(h), near = new Set();
   for (const e of events(k)) { const d = etDate(e.t); if (d >= today && d <= addDays(today, 1)) { near.add(e.h); near.add(e.a); } }
+  if (!loadDb(k).names3) { loadDb(k).names3 = 1; for (const e of events(k)) if (!e.o) { delete e.eq; delete e.eo; } }
   const need = events(k).filter((e) => e.p && !e.o && !e.dup && !e.x && (e.eo || 0) < 4 && !(e.eq && NOW - e.eq < 6 * H)).map((e) => [near.has(e.h) || near.has(e.a) ? 0 : 1, e])
     .sort((x, y) => x[0] - y[0] || (x[1].t < y[1].t ? 1 : -1)).slice(0, 220).map((x) => x[1]);
   let bad = 0, got = 0, i = 0; const pool = (fn) => Promise.all([1, 2, 3, 4].map(fn));
@@ -275,7 +276,8 @@ async function espnOrders(k) {
       if (!e.es) continue;
       try {
         const o = espnOrder(await grab(`/summary?event=${encodeURIComponent(e.es)}`), k === 'hockey_nhl');
-        const id = (nm) => { const m = nm && e.p.filter((r) => r[0] && norm(r[1]) === norm(nm)); return m?.length === 1 ? m[0][0] : null; }, ids = o && o.map(id);
+        const short = (s) => { const w = norm(s).split(' '); return w[0][0] + ' ' + w.slice(1).join(' '); }; // hockey box scores say "N. MacKinnon"
+        const id = (nm) => { if (!nm) return null; const all = e.p.filter((r) => r[0]); for (const f of [norm, short]) { const m = all.filter((r) => f(r[1]) === f(nm)), g = m.length > 1 ? m.filter((r) => r[3].goals > 0) : m; if (g.length === 1) return g[0][0]; } return null; }, ids = o && o.map(id);
         if (ids?.[0]) { e.o = ids; got++; delete e.oq; delete e.on; } else if (o) console.log(`${SPORTS[k].name}: no match for ${o[0]}, ${e.a} at ${e.h}`);
         await sleep(120);
       } catch { bad++; }
@@ -309,7 +311,7 @@ function describe(row, k, e, ix) {
   const games = [];
   for (const g of log) { if (g.t >= e.t) continue; const v = statValue(spec, g.s, ix.known); if (v != null) games.push({ ...g, v }); }
   games.sort((x, y) => (x.t < y.t ? 1 : -1));
-  const vals = games.map((g) => g.v), scaled = k.startsWith('basketball') && !spec.count && !spec.play ? toMinutes(games) : null, m = hitModel(vals, row.line, row.fair?.p, scaled);
+  const vals = games.map((g) => g.v), scaled = k.startsWith('basketball') && !spec.count && !spec.play ? toMinutes(games) : null, m = hitModel(vals, row.line, row.fair?.p, scaled, spec.play || spec.field ? PRIOR_FIRST : undefined);
   const role = roleOf(k, e, row.pid, row.player), mins = games.map((g) => g.s.minutes).filter((x) => x > 0), mean5 = (a) => a.reduce((x, y) => x + y, 0) / a.length;
   const team = [...games, ...log].find((g) => g.team === e.h || g.team === e.a)?.team ?? null;
   const home = team == null ? null : team === e.h, opp = team == null ? null : home ? e.a : e.h;

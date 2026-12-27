@@ -33,7 +33,7 @@ export function fairOver(prices) {
 }
 
 /** values = newest first. Pushes are left out. scaled = the same games adjusted to expected minutes; both count equally. */
-export function hitModel(values, line, fair, scaled = null) {
+export function hitModel(values, line, fair, scaled = null, trust = PRIOR_GAMES) {
   let w = 0, w2 = 0, h = 0, over = 0, under = 0, push = 0;
   values.forEach((v, i) => {
     if (v === line) { push++; return; }
@@ -45,7 +45,7 @@ export function hitModel(values, line, fair, scaled = null) {
   if (!w) return null;
   const rate = h / w, neff = (w * w) / w2;
   // Rare events need far more proof: two hits in five games says little about a 3% shot.
-  const prior = fair == null ? 0 : Math.max(PRIOR_GAMES, 4 / Math.max(0.005, Math.min(fair, 1 - fair)));
+  const prior = fair == null ? 0 : Math.max(trust, 4 / Math.max(0.005, Math.min(fair, 1 - fair)));
   const adj = fair == null ? null : (neff * rate + prior * fair) / (neff + prior);
   return { over, under, push, rate, neff, adj };
 }

@@ -123,6 +123,7 @@ export const BOOKS = {
 };
 export const DEFAULT_BOOKS = ['draftkings', 'fanduel', 'betmgm', 'betrivers', 'fanatics', 'hardrock'];
 
+export const PRIOR_FIRST = 100; // first and last scorer bets: tested on 220 NBA games, past hits say little about the next one
 export const PRIOR_GAMES = 30;   // how many games of evidence the market price is worth
 export const HALF_LIFE = 20;     // a game 20 games ago counts half as much as the last one
 export const KEEP_DAYS = 45;     // how long past boards stay viewable
