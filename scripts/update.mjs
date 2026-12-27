@@ -85,7 +85,11 @@ async function refreshOdds(k, s) {
   const up = events(k).filter((e) => { const t = Date.parse(e.t); return t > NOW && etDate(t) <= addDays(today, 1); });
   // Games that kicked off before the board ever saw them get one catch-up try.
   state.late ||= {};
-  const missed = events(k).filter((e) => { const t = Date.parse(e.t); return !e.dup && t <= NOW && t > NOW - 4.5 * H && (boards[etDate(t)]?.ev?.[k + ':' + e.id]?.late ?? 'live') === 'live' && !(boards[etDate(t)]?.ev?.[k + ':' + e.id] && !boards[etDate(t)].ev[k + ':' + e.id].late) && state.late[e.id] !== 2; });
+  const missed = events(k).filter((e) => {
+    const t = Date.parse(e.t), be = boards[etDate(t)]?.ev?.[k + ':' + e.id];
+    if (e.dup || t > NOW || t < NOW - 4.5 * H) return false;
+    return be ? be.late === 'pre' && !be.mix : state.late[e.id] !== 2;
+  });
   if (!up.length && !missed.length) return;
   const soon = Math.min(NOW + 9 * 24 * H, ...up.map((e) => Date.parse(e.t))) - NOW, age = NOW - (state.odds[k] || 0);
   const every = soon < 3 * H ? 0.4 * H : soon < 14 * H ? 0.9 * H : 4 * H;
@@ -101,7 +105,8 @@ async function refreshOdds(k, s) {
     const id = String(ev.id);
     if (missed.some((e) => e.id === id)) {
       const pre = readEvent({ ...ev, bookmakers: (ev.bookmakers || []).filter((b) => b.pregame_only) }, s, NOW, true), kind = pre.length ? 'pre' : 'live';
-      const r = pre.length ? pre : readEvent(ev, s, NOW);
+      const have = new Set(pre.map((x) => x.pk + x.mk));
+      const r = pre.concat(readEvent({ ...ev, bookmakers: (ev.bookmakers || []).filter((b) => !b.pregame_only) }, s, NOW).filter((x) => !have.has(x.pk + x.mk)).map((x) => ({ ...x, lv: 1 })));
       if (r.length) { fresh[k].set(id, r); late[k + ':' + id] = kind; }
       console.log(`Caught up on ${ev.away_team} at ${ev.home_team}: ${r.length} props, ${kind}, books: ${(ev.bookmakers || []).map((b) => b.key + (b.pregame_only ? '*' : '')).join(' ')}`);
       continue;
@@ -224,7 +229,7 @@ function describe(row, k, e, ix) {
   const inj = injuries[k]?.[row.pid] || injuries[k]?.[norm(row.player) + '|' + norm(team)];
   const l10 = vals.slice(0, 10), mean = l10.reduce((a, b) => a + b, 0) / (l10.length || 1);
   return {
-    i: `${k}:${e.id}:${row.pk}:${row.mk}${row.alt ? '~' + row.line : ''}`, ...(row.fe ? { fe: 1 } : {}), ...(row.alt ? { alt: 1 } : {}), k, e: `${k}:${e.id}`, p: row.player, pid: row.pid, tm: team, m: row.mk, l: row.line,
+    i: `${k}:${e.id}:${row.pk}:${row.mk}${row.alt ? '~' + row.line : ''}`, ...(row.fe ? { fe: 1 } : {}), ...(row.alt ? { alt: 1 } : {}), ...(row.lv ? { lv: 1 } : {}), k, e: `${k}:${e.id}`, p: row.player, pid: row.pid, tm: team, m: row.mk, l: row.line,
     f: r3(row.fair?.p), nb: row.fair?.n || 0, bk: row.bk, ol: row.others,
     q: r3(m?.adj), n: vals.length, sn: m ? [m.over, m.under, m.push] : null, st: streak(vals, row.line),
     sd: l10.length > 4 ? r3(Math.sqrt(l10.reduce((a, b) => a + (b - mean) ** 2, 0) / l10.length)) : null, av: l10.length ? r3(mean) : null,
@@ -245,7 +250,7 @@ function buildBoards(active) {
       for (const d of dates) if (d !== date && boards[d].ev[key]) { delete boards[d].ev[key]; boards[d].props = boards[d].props.filter((p) => p.e !== key); } // game moved
       const b = loadBoard(date), now = rows.map((r) => describe(r, k, e, ix)).filter((p) => !p.alt || p.sn?.[0]), ids = new Set(now.map((p) => p.i));
       const old = b.props.filter((p) => !late[key] && p.e === key && !ids.has(p.i)).map((p) => ({ ...p, off: 1 })); // line taken down
-      b.ev[key] = { k, h: e.h, a: e.a, t: e.t, hb: ix.abbr[e.h], ab: ix.abbr[e.a], ...(late[key] ? { late: late[key] } : {}) };
+      b.ev[key] = { k, h: e.h, a: e.a, t: e.t, hb: ix.abbr[e.h], ab: ix.abbr[e.a], ...(late[key] ? { late: late[key], mix: 1 } : {}) };
       b.props = b.props.filter((p) => p.e !== key).concat(now, old);
     }
     // Refresh history on props that are waiting for tip, and grade finished ones.
@@ -279,7 +284,7 @@ function gradeDay(b) {
   const out = { edge: {}, sport: {}, both: [0, 0, 0, 0], best: [0, 0, 0, 0], long: [0, 0, 0, 0] };
   const add = (o, k, win, fair, profit) => { const x = (o[k] ||= [0, 0, 0, 0]); x[0]++; x[1] += win; x[2] += fair; x[3] += profit; };
   for (const p of b.props) {
-    if (b.ev[p.e]?.late === 'live') continue; // prices taken mid-game can't be judged fairly
+    if (p.lv || b.ev[p.e]?.late === 'live') continue; // prices taken mid-game can't be judged fairly
     if (typeof p.res !== 'number' || p.q == null || p.f == null || p.res === p.l || p.off || p.fe || p.alt) continue;
     const over = p.q >= p.f, edge = Math.abs(p.q - p.f), fair = over ? p.f : 1 - p.f;
     const best = Math.max(...DEFAULT_BOOKS.map((x) => p.bk[x]?.[over ? 0 : 1]).filter((x) => x != null).map(decimal), 0);
@@ -291,7 +296,7 @@ function gradeDay(b) {
     if (edge >= 0.03 && fair * best > 1) { out.both[0]++; out.both[1] += win; out.both[2] += fair; out.both[3] += profit; }
   }
   // The five picks the Best bets screen would have shown, using the last prices before each game.
-  const all = b.props.filter((p) => !p.off && b.ev[p.e]?.late !== 'live').map((p) => view(p, { books: DEFAULT_BOOKS }));
+  const all = b.props.filter((p) => !p.off && !p.lv && b.ev[p.e]?.late !== 'live').map((p) => view(p, { books: DEFAULT_BOOKS }));
   for (const [name, picks] of [['best', pickBest(all, {}).slice(0, 5)], ['long', pickLong(all).slice(0, 10)]]) for (const v of picks) {
     if (typeof v.p.res !== 'number' || v.p.res === v.p.l) continue;
     const win = v.p.res > v.p.l === !v.side ? 1 : 0;
