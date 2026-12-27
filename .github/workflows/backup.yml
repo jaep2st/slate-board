@@ -1,0 +1,21 @@
+name: Backup trigger
+on:
+  schedule:
+    - cron: '3,33 * * * *'
+  workflow_dispatch:
+permissions:
+  actions: write
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env: { GH_TOKEN: '${{ github.token }}', R: '${{ github.repository }}' }
+    steps:
+      - name: Start an update if none has run in 45 minutes
+        run: |
+          last=$(gh api "repos/$R/actions/workflows/update.yml/runs?per_page=1" --jq '.workflow_runs[0].created_at')
+          age=$(( ($(date +%s) - $(date -d "$last" +%s)) / 60 ))
+          echo "Last update started $age minutes ago"
+          if [ "$age" -ge 45 ]; then gh api -X POST "repos/$R/actions/workflows/update.yml/dispatches" -f ref=main; fi
+          gh api -X PUT "repos/$R/actions/workflows/backup.yml/enable"

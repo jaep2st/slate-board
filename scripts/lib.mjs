@@ -32,14 +32,15 @@ export function fairOver(prices) {
   return n ? { p: s / sw, n } : null;
 }
 
-/** values = newest first. Pushes are left out. */
-export function hitModel(values, line, fair) {
+/** values = newest first. Pushes are left out. scaled = the same games adjusted to expected minutes; both count equally. */
+export function hitModel(values, line, fair, scaled = null) {
   let w = 0, w2 = 0, h = 0, over = 0, under = 0, push = 0;
   values.forEach((v, i) => {
     if (v === line) { push++; return; }
     const k = 0.5 ** (i / HALF_LIFE);
     w += k; w2 += k * k;
-    if (v > line) { h += k; over++; } else under++;
+    if (v > line) over++; else under++;
+    h += k * (scaled ? ((v > line) + (scaled[i] > line)) / 2 : +(v > line));
   });
   if (!w) return null;
   const rate = h / w, neff = (w * w) / w2;
@@ -292,4 +293,46 @@ export function espnBox(j, live = false) {
   const o = [tds.length ? who(tds[0]) : null, tds.length ? who(tds.at(-1)) : null];
   if (o[0]) by.get(o[0])[3].first_td = 1;
   return { p: [...by.values()], o: j.scoringPlays ? o : undefined };
+}
+
+/**
+ * Each game's stat rescaled to the minutes the player is getting lately. Basketball only: on 17,000 stored NBA
+ * cases it predicted better than plain hit rate, while in soccer it did worse.
+ */
+export function toMinutes(games) {
+  const mins = games.map((g) => g.s.minutes);
+  if (games.length < 5 || mins.some((m) => !(m > 0))) return null;
+  let w = 0, s = 0;
+  mins.forEach((m, i) => { const k = 0.5 ** (i / 3); w += k; s += k * m; });
+  return games.map((g) => g.v * Math.min(1.6, Math.max(0.6, s / w / g.s.minutes)));
+}
+
+const LOAD = { basketball: (s) => (s.points || 0) + 1.5 * (s.assists || 0) + (s.rebounds || 0), football: (s) => (s.rushing_yards || 0) + (s.receiving_yards || 0) + 0.5 * (s.passing_yards || 0), hockey: (s) => (s.shots_on_goal || 0) + 2 * (s.points_nhl || 0) };
+/** A team's main contributors who played lately: the ones whose absence changes everyone else's role. */
+export function mainPlayers(ix, k, team, events) {
+  const load = LOAD[k.split('_')[0]];
+  if (!load) return [];
+  const last = events.filter((e) => e.p && !e.dup && (e.h === team || e.a === team)).sort((a, b) => (a.t < b.t ? 1 : -1)).slice(0, 5).map((e) => e.id), out = [];
+  for (const [id, log] of ix.logs) {
+    if (id.startsWith('n:')) continue;
+    const g = log.filter((x) => x.team === team);
+    if (g.length < 4 || !g.some((x) => last.includes(x.id))) continue;
+    out.push({ id, load: g.reduce((a, x) => a + load(x.s), 0) / g.length, ids: new Set(g.map((x) => x.id)) });
+  }
+  return out.sort((a, b) => b.load - a.load).slice(0, k.startsWith('football') ? 5 : 4);
+}
+
+/**
+ * How much of each claimed edge has actually shown up in graded results. 1 = all of it, 0 = none.
+ * Starts at 1 and only moves as evidence builds. Props in one game move together, so each counts for less than one.
+ */
+export function learn(report) {
+  const sum = {};
+  for (const d of Object.values(report)) for (const [g, [a, b, n]] of Object.entries(d.tune || {})) { const x = (sum[g] ||= [0, 0, 0]); x[0] += a; x[1] += b; x[2] += n; }
+  const fit = ([a, b, n], prior, hold) => ({ t: Math.round(Math.min(1, Math.max(0, (0.4 * b + hold * prior) / (0.4 * a + hold))) * 1000) / 1000, n });
+  const out = {}, bySport = {};
+  for (const [g, x] of Object.entries(sum)) { const [sp, m] = g.split('|'); if (m === 'long') { out[g] = fit(x, 1, 1); continue; } const y = (bySport[sp] ||= [0, 0, 0]); x.forEach((v, i) => (y[i] += v)); }
+  for (const [sp, x] of Object.entries(bySport)) out[sp] = fit(x, 1, 1);
+  for (const [g, x] of Object.entries(sum)) { const [sp, m] = g.split('|'); if (m !== 'long') out[g] = fit(x, out[sp].t, 2); }
+  return out;
 }

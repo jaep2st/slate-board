@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS } from './config.mjs';
-import { view, pickBest, pickLong } from '../site/core.js';
-import { etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, norm, decimal, r3 } from './lib.mjs';
+import { dec, view, pickBest, pickLong } from '../site/core.js';
+import { etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, toMinutes, mainPlayers, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
 const BASE = process.env.PROPLINE_BASE || 'https://api.prop-line.com/v1';
@@ -17,6 +17,7 @@ const save = (p, o) => { fs.mkdirSync(path.dirname(p), { recursive: true }); con
 
 const state = readJson(f('state.json'), { ids: {}, season: {}, odds: {}, inj: {} });
 const notes = [];
+const SITE = 'https://jaep2st.github.io/slate-board/';
 const utcDay = iso(NOW).slice(0, 10); // the request limit resets at midnight UTC
 let used = 0, remaining = state.quota?.day === utcDay ? state.quota.left : (readJson(f('meta.json'), {}).updated || '').startsWith(utcDay) ? readJson(f('meta.json'), {}).remaining ?? 1000 : 1000, stop = null, nextSlot = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -136,6 +137,37 @@ async function refreshInjuries(k) {
   state.inj[k] = NOW;
 }
 
+/** Starting lineups for NBA, NFL and NHL, checked alongside the odds once a game is within four hours. */
+const lineups = readJson(f('lineups.json'), {});
+async function refreshLineups(k) {
+  if (!['basketball_nba', 'football_nfl', 'hockey_nhl'].includes(k)) return;
+  if (!events(k).some((e) => { const t = Date.parse(e.t) - NOW; return t > 0 && t < 4 * H; })) return;
+  const r = await api(`/sports/${k}/lineups`);
+  for (const id in lineups) if (!lineups[id].t || Date.parse(lineups[id].t) < NOW - 30 * H) delete lineups[id];
+  for (const g of r.games || []) {
+    const same = (n, t) => { const a = norm(n), b = norm(t); return a && b && (a === b || a.endsWith(' ' + b) || b.endsWith(' ' + a)); };
+    const home = g.teams?.find((t) => t.home), away = g.teams?.find((t) => !t.home);
+    const e = events(k).find((e) => String(e.id) === String(g.event_id)) || events(k).find((e) => !e.dup && etDate(e.t) === g.game_date && home && away && same(e.h, home.team) && same(e.a, away.team));
+    if (!e) continue;
+    const who = {};
+    for (const t of g.teams) for (const p of t.players || []) { const v = [p.role, p.status === 'confirmed' ? 1 : 0]; if (p.player_id) who[p.player_id] = v; who['n:' + norm(p.player_name)] = v; }
+    lineups[k + ':' + e.id] = { t: e.t, who };
+  }
+  console.log(`${SPORTS[k].name}: lineups for ${(r.games || []).length} games`);
+}
+const roleOf = (k, e, pid, name) => { const w = lineups[k + ':' + e.id]?.who; return w ? w[pid] || w['n:' + norm(name)] || null : null; };
+const isOut = (s) => /^(out|doubtful|inactive|suspen|injured|ir\b|\d+-day)/i.test(s || '');
+
+/** Main players on a team who are ruled out for this game. */
+const outMemo = {};
+function teamOut(k, e, team, ix) {
+  return (outMemo[k + e.id + team] ||= mainPlayers(ix, k, team, events(k)).map((m) => {
+    const nm = events(k).flatMap((x) => (m.ids.has(x.id) ? x.p : [])).find((r) => r[0] === m.id)?.[1] || '';
+    const role = roleOf(k, e, m.id, nm), inj = injuries[k]?.[m.id];
+    return { ...m, nm, out: (role?.[0] === 'inactive' && role[1]) || (isOut(inj?.[0]) && !(role && role[0] === 'starter')) };
+  }).filter((m) => m.out));
+}
+
 const statKeys = (s) => { const x = new Set(['minutes']); for (const m of Object.values(s.markets)) { m.stats.forEach((q) => x.add(q.replace('-', ''))); if (typeof m.need === 'string') x.add(m.need); } return x; };
 async function fetchBox(k, e, keep) {
   let r;
@@ -233,22 +265,32 @@ async function espnLive(k) {
 const boards = {};
 const loadBoard = (d) => (boards[d] ||= readJson(f('boards', d + '.json'), { date: d, ev: {}, props: [] }));
 
+let tune = {};
+const tuneFor = (k, m, long) => { const n = SPORTS[k].name; return long ? tune[n + '|long']?.t ?? 1 : tune[n + '|' + m]?.t ?? tune[n]?.t ?? 1; };
 function describe(row, k, e, ix) {
   const s = SPORTS[k], spec = s.markets[row.mk], log = findLog(ix, row.pid, row.player, e) || [];
   const games = [];
   for (const g of log) { if (g.t >= e.t) continue; const v = statValue(spec, g.s, ix.known); if (v != null) games.push({ ...g, v }); }
   games.sort((x, y) => (x.t < y.t ? 1 : -1));
-  const vals = games.map((g) => g.v), m = hitModel(vals, row.line, row.fair?.p);
+  const vals = games.map((g) => g.v), scaled = k.startsWith('basketball') && !spec.count && !spec.play ? toMinutes(games) : null, m = hitModel(vals, row.line, row.fair?.p, scaled);
+  const lean = tuneFor(k, row.mk, row.fe || row.alt), q = m?.adj == null ? null : row.fair.p + lean * (m.adj - row.fair.p);
+  const role = roleOf(k, e, row.pid, row.player), mins = games.map((g) => g.s.minutes).filter((x) => x > 0), mean5 = (a) => a.reduce((x, y) => x + y, 0) / a.length;
   const team = games.find((g) => g.team === e.h || g.team === e.a)?.team ?? null;
   const home = team == null ? null : team === e.h, opp = team == null ? null : home ? e.a : e.h;
   const rk = opp && ix.ranks[row.mk]?.by[opp];
   const split = (h) => { const x = games.filter((g) => g.home === h && g.v !== row.line); return [x.filter((g) => g.v > row.line).length, x.length]; };
-  const inj = injuries[k]?.[row.pid] || injuries[k]?.[norm(row.player) + '|' + norm(team)];
+  let inj = injuries[k]?.[row.pid] || injuries[k]?.[norm(row.player) + '|' + norm(team)];
+  if (role?.[0] === 'inactive' && role[1]) inj = ['Out', 'not in the lineup'];
+  // Teammates who are out, with this player's record in games they missed.
+  const gone = team ? teamOut(k, e, team, ix).filter((x) => x.id !== row.pid).slice(0, 2).map((x) => {
+    const w = games.filter((g) => g.team === team && !x.ids.has(g.id)), y = games.filter((g) => g.team === team && x.ids.has(g.id));
+    return [x.nm, w.filter((g) => g.v > row.line).length, w.filter((g) => g.v !== row.line).length, w.length ? r3(mean5(w.map((g) => g.v))) : null, y.length ? r3(mean5(y.map((g) => g.v))) : null];
+  }) : [];
   const l10 = vals.slice(0, 10), mean = l10.reduce((a, b) => a + b, 0) / (l10.length || 1);
   return {
     i: `${k}:${e.id}:${row.pk}:${row.mk}${row.alt ? '~' + row.line : ''}`, ...(row.fe ? { fe: 1 } : {}), ...(row.alt ? { alt: 1 } : {}), ...(row.lv ? { lv: 1 } : {}), ...(row.np ? { np: 1 } : {}), k, e: `${k}:${e.id}`, p: row.player, pid: row.pid, tm: team, m: row.mk, l: row.line,
     f: r3(row.fair?.p), nb: row.fair?.n || 0, bk: row.bk, ol: row.others,
-    q: r3(m?.adj), n: vals.length, sn: m ? [m.over, m.under, m.push] : null, st: streak(vals, row.line),
+    q: r3(q), q0: r3(m?.adj), ...(role ? { lu: role } : {}), ...(gone.length ? { to: gone } : {}), ...(mins.length >= 8 ? { mn: [r3(mean5(mins.slice(0, 5))), r3(mean5(mins))] } : {}), n: vals.length, sn: m ? [m.over, m.under, m.push] : null, st: streak(vals, row.line),
     sd: l10.length > 4 ? r3(Math.sqrt(l10.reduce((a, b) => a + (b - mean) ** 2, 0) / l10.length)) : null, av: l10.length ? r3(mean) : null,
     g: games.slice(0, 15).map((g) => [etDate(g.t).slice(5), g.opp, g.v, g.home == null ? null : g.home ? 1 : 0]),
     sp: home == null ? null : { h: split(true), a: split(false) }, hm: home,
@@ -305,8 +347,15 @@ function buildBoards(active) {
 
 /** How the edges have done, by size. Uses the last price seen before the game. */
 function gradeDay(b) {
-  const out = { edge: {}, sport: {}, both: [0, 0, 0, 0], best: [0, 0, 0, 0], long: [0, 0, 0, 0] };
+  const out = { edge: {}, sport: {}, both: [0, 0, 0, 0], best: [0, 0, 0, 0], long: [0, 0, 0, 0], tune: {} };
   const add = (o, k, win, fair, profit) => { const x = (o[k] ||= [0, 0, 0, 0]); x[0]++; x[1] += win; x[2] += fair; x[3] += profit; };
+  // Raw edges against results, used to learn how far to trust each kind of prop.
+  for (const p of b.props) {
+    const raw = p.q0 ?? p.q;
+    if (typeof p.res !== 'number' || raw == null || p.f == null || p.res === p.l || p.off || p.lv || b.ev[p.e]?.late === 'live') continue;
+    const x = (out.tune[`${SPORTS[p.k].name}|${p.fe || p.alt ? 'long' : p.m}`] ||= [0, 0, 0]), edge = raw - p.f;
+    x[0] += edge * edge; x[1] += edge * ((p.res > p.l ? 1 : 0) - p.f); x[2]++;
+  }
   for (const p of b.props) {
     if (p.lv || b.ev[p.e]?.late === 'live') continue; // prices taken mid-game can't be judged fairly
     if (typeof p.res !== 'number' || p.q == null || p.f == null || p.res === p.l || p.off || p.fe || p.alt) continue;
@@ -329,6 +378,35 @@ function gradeDay(b) {
   return out;
 }
 
+/** Phone alerts through the free ntfy app, only if a topic has been set up. At most 10 a day, 9am to 11pm ET. */
+const TOPIC = (process.env.NTFY_TOPIC || '').trim();
+async function sendAlerts() {
+  if (!TOPIC) return;
+  const post = async (title, message) => {
+    try { const r = await fetch(process.env.NTFY_BASE || 'https://ntfy.sh', { method: 'POST', body: JSON.stringify({ topic: TOPIC, title, message, click: SITE, tags: ['chart_with_upwards_trend'] }), signal: AbortSignal.timeout(15000) }); return r.ok; } catch { return false; }
+  };
+  const al = (state.alerts ||= { sent: {} });
+  if (!al.hello) { if (await post('Slate alerts are on', 'You will hear about strong picks and better prices, up to 10 a day.')) al.hello = 1; else { notes.push('Phone alerts are not going through. Check the NTFY_TOPIC secret.'); return; } }
+  if (al.day !== today) { al.day = today; al.count = 0; }
+  for (const i in al.sent) if (NOW - al.sent[i].at > 48 * H) delete al.sent[i];
+  const hour = +new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(NOW);
+  if (hour < 9 || hour >= 23) return;
+  const lines = [];
+  for (const d of [today, addDays(today, 1)]) {
+    const b = boards[d];
+    const next = b.props.filter((p) => { const t = Date.parse(b.ev[p.e]?.t) - NOW; return !p.off && t > 0 && t < 6 * H; }).map((p) => view(p, { books: DEFAULT_BOOKS }));
+    for (const v of pickBest(next, {})) {
+      const was = al.sent[v.p.i], better = was && was.l === v.p.l && was.s === v.side && dec(v.best) > dec(was.price) * 1.05;
+      if (v.units < 0.5 || v.edge < 0.04 || (was && !better) || al.count >= 10) continue;
+      const s = SPORTS[v.p.k], label = s.markets[v.p.m].label;
+      lines.push(`${better ? 'Better price: ' : ''}${v.p.p} ${s.markets[v.p.m].thr ? (v.side ? 'No ' : '') + label : `${v.side ? 'Under' : 'Over'} ${v.p.l} ${label}`} ${v.best > 0 ? '+' : ''}${v.best} ${BOOKS[v.book].n}. ${Math.round(v.prob * 100)}% chance, needs ${Math.round(v.need * 100)}%.`);
+      al.sent[v.p.i] = { at: NOW, price: v.best, l: v.p.l, s: v.side }; al.count++;
+    }
+  }
+  if (lines.length && !(await post(lines.length === 1 ? 'New pick' : `${lines.length} new picks`, lines.join('\n')))) notes.push('A phone alert did not go through.');
+  console.log(`Alerts: ${lines.length} picks`);
+}
+
 async function main() {
   if (!KEY) notes.push('Waiting for the PROPLINE_API_KEY secret to be added in GitHub.');
   const attempt = async (what, fn) => { try { await fn(); } catch (e) { const m = stop || `${what}: ${e.message}`; if (!notes.includes(m)) notes.push(m); console.error(what, e.message); } };
@@ -337,7 +415,7 @@ async function main() {
   if (KEY) {
     for (const [k, s] of Object.entries(SPORTS)) await attempt(s.name + ' schedule', () => refreshSchedule(k, s));
     active = Object.keys(SPORTS).filter((k) => events(k).some((e) => Math.abs(Date.parse(e.t) - NOW) < 4.5 * 24 * H));
-    for (const k of active) { await attempt(SPORTS[k].name + ' odds', () => refreshOdds(k, SPORTS[k])); if (fresh[k]?.size) await attempt(SPORTS[k].name + ' injuries', () => refreshInjuries(k)); }
+    for (const k of active) { await attempt(SPORTS[k].name + ' odds', () => refreshOdds(k, SPORTS[k])); if (fresh[k]?.size) { await attempt(SPORTS[k].name + ' injuries', () => refreshInjuries(k)); await attempt(SPORTS[k].name + ' lineups', () => refreshLineups(k)); } }
     for (const k of active) if (ESPN[k]) await attempt(SPORTS[k].name + ' box scores', async () => { await espnFill(k); await espnLive(k); });
     // Keep enough requests for the rest of the day's odds, spend what is left on box scores.
     const hoursLeft = 24 - (NOW % (24 * H)) / H;
@@ -346,9 +424,9 @@ async function main() {
     let i = 0;
     await Promise.all([1, 2, 3, 4].map(async () => { while (i < q.length && !stop) { const x = q[i++]; await attempt('Box scores', () => (x.plays ? fetchPlays(x.k, x.e) : fetchBox(x.k, x.e, keep[x.k]))); } }));
   }
-  const dates = buildBoards(active);
-
   const report = readJson(f('report.json'), {});
+  tune = learn(report);
+  const dates = buildBoards(active);
   for (const d of dates) {
     const b = boards[d];
     if (!b.props.length) continue;
@@ -356,6 +434,9 @@ async function main() {
     if (d <= today) report[d] = gradeDay(b);
   }
   save(f('report.json'), report);
+  save(f('tune.json'), learn(report));
+  save(f('lineups.json'), lineups);
+  await sendAlerts();
   for (const k of touched) save(f('db', k + '.json.gz'), loadDb(k));
   save(f('injuries.json'), injuries);
   state.quota = { day: utcDay, left: remaining };

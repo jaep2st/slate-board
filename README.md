@@ -13,6 +13,8 @@ A daily player props board that updates itself with GitHub Actions. Odds, box sc
 ## Good to know
 
 - The updater is scheduled twice an hour. GitHub sometimes starts scheduled runs late.
+- `Backup trigger` starts an update if none has run in 45 minutes.
+- Optional phone alerts: subscribe to a hard-to-guess topic in the ntfy app and save the same name as the secret `NTFY_TOPIC`.
 - Leagues, books and the edge settings are in `scripts/config.mjs`.
 - Saved data lives on the `gh-pages` branch, which is replaced on every run. Don't edit it by hand.
 - Run `test/run.sh` to test with made-up teams.

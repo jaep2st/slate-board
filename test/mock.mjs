@@ -6,7 +6,7 @@ const gauss = () => Math.sqrt(-2 * Math.log(rnd())) * Math.cos(6.283 * rnd());
 const words = 'Harbor Summit Prairie Canyon Lakeside Ironwood Redwood Coastal Granite Meadow Juniper Copper'.split(' ');
 const first = 'Andre Miles Theo Jalen Marcus Owen Dante Eli Cole Rico Isaac Trey'.split(' '), last = 'Vance Holloway Pruitt Okafor Lindgren Mercer Quill Abara Tolbert Reyes Novak Sandoval'.split(' ');
 const cfg = {
-  basketball_nba: { nick: 'Owls', base: { points: 18, rebounds: 6, assists: 5, threes: 2, steals: 1, blocks: .6, turnovers: 2 }, mk: { player_points: 'points', player_rebounds: 'rebounds', player_assists: 'assists', player_threes: 'threes' } },
+  basketball_nba: { nick: 'Owls', base: { minutes: 30, points: 18, rebounds: 6, assists: 5, threes: 2, steals: 1, blocks: .6, turnovers: 2 }, mk: { player_points: 'points', player_rebounds: 'rebounds', player_assists: 'assists', player_threes: 'threes' } },
   football_nfl: { nick: 'Badgers', base: { rushing_yards: 40, receiving_yards: 45, receptions: 4, rushing_attempts: 9, anytime_td: .5, rushing_tds: .3, receiving_tds: .3 }, mk: { player_rush_yds: 'rushing_yards', player_reception_yds: 'receiving_yards', player_receptions: 'receptions', player_anytime_td: 'anytime_td', player_2plus_td: 'rushing_tds', player_1st_td: 'first', player_last_td: 'last' }, gap: 7 },
   hockey_nhl: { nick: 'Foxes', base: { goals: .4, points_nhl: .9, shots_on_goal: 2.6, blocked_shots: 1.2 }, mk: { player_shots_on_goal: 'shots_on_goal', player_points_1plus: 'points_nhl' } },
 };
@@ -24,12 +24,14 @@ for (const [k, c] of Object.entries(cfg)) {
 let used = 0;
 const am = (p) => { p = Math.min(.95, Math.max(.05, p)); return Math.round(p >= .5 ? -100 * p / (1 - p) : 100 * (1 - p) / p); };
 http.createServer((q, r) => {
+  if (q.method === 'POST') { let t = ''; q.on('data', (c) => (t += c)).on('end', () => { console.log('ALERT', t); r.end('{}'); }); return; }
   const u = new URL(q.url, 'http://x'), m = u.pathname.split('/').slice(3), now = Date.parse(process.env.FAKE_NOW) + (+(process.env.SHIFT || 0));
   const send = (o, c = 200) => { used++; r.writeHead(c, { 'content-type': 'application/json', 'X-Daily-Remaining': 1000 - used }); r.end(JSON.stringify(o)); };
   if (q.headers['x-api-key'] !== 'test') return send({}, 401);
   const w = world[m[0]]; if (!w) return send([]);
   const head = (e) => ({ id: e.id, commence_time: new Date(e.t).toISOString(), home_team: e.h.n, away_team: e.a.n });
   if (m[1] === 'ids') return send(w.ev.map(head));
+  if (m[1] === 'lineups') { const up = w.ev.filter((e) => e.t > now); return send({ games: up.map((e) => ({ event_id: +e.id, game_date: '2026-12-26', teams: [[e.a, false], [e.h, true]].map(([T, home]) => ({ team: T.n, home, players: T.pl.map((p, i) => ({ player_name: p.n, player_id: p.id, role: i === 0 && home ? 'inactive' : i < 3 ? 'starter' : 'bench', status: 'confirmed' })) })) })) }); }
   if (m[1] === 'injuries') return send({ players: [{ player_name: w.ev[0].h.pl[0].n, player_id: w.ev[0].h.pl[0].id, status: 'Questionable', body_part: 'Ankle' }] });
   if (m[3] === 'stats') { const e = w.ev.find((x) => x.id === m[2]); return send({ ...head(e), status: e.t < now - 2 * 36e5 ? 'final' : 'upcoming', stats: e.t < now ? e.box : [] }); }
   if (m[3] === 'plays') { const e = w.ev.find((x) => x.id === m[2]), P = [...e.h.pl, ...e.a.pl], a = P[+e.id % 8].id, z = P[(+e.id * 3) % 8].id, foot = m[0].startsWith('foot');

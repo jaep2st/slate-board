@@ -71,3 +71,17 @@ test('college scoring text', () => {
     scoringPlays: texts.map((text) => ({ type: { text: 'Touchdown' }, text })) }, true).o;
   assert.deepEqual(g(['R. Marriott pass to J. Derry for 15 yds, for a TD (W. Stone KICK)', 'M. Beamon run for 8 yds, for a TD']), ['espn:1', 'espn:3']);
 });
+
+test('minutes adjustment', () => {
+  const g = (v, minutes) => ({ v, s: { minutes } });
+  const up = L.toMinutes([g(20, 36), g(18, 36), g(10, 18), g(9, 18), g(9, 18), g(10, 18)]);
+  assert.ok(up[2] > 13 && up[0] <= 20.1); assert.equal(L.toMinutes([g(1, 0)]), null);
+  assert.ok(L.hitModel([20, 18, 10, 9, 9, 10], 12.5, .5, up).rate > L.hitModel([20, 18, 10, 9, 9, 10], 12.5, .5).rate);
+});
+test('learning keeps real edges and drops fake ones', () => {
+  const day = (gain) => { const a = .0025 * 3000; return { tune: { 'NBA|player_points': [a, a * gain, 3000] } }; };
+  assert.equal(L.learn({}).NBA, undefined);
+  assert.ok(L.learn({ d: day(1) })['NBA|player_points'].t > .95);
+  assert.ok(L.learn({ d: day(0) })['NBA|player_points'].t < .35);
+  assert.ok(L.learn({ d: { tune: { 'NBA|player_points': [.05, 0, 20] } } })['NBA|player_points'].t > .9);
+});
