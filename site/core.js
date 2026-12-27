@@ -61,3 +61,50 @@ export function pickLong(views) {
  * and a settled role. Everything else that passes the basic checks is a lean.
  */
 export const isStrong = (v) => v.ev >= 0.05 && v.priceEv >= 0.015 && v.p.nb >= 4 && v.p.n >= 10 && !v.p.to && !(v.p.lu && v.p.lu[0] === 'bench') && !v.p.off;
+
+const beats = (v) => v.priceEv > 0 && v.priceEv < 0.2;
+/**
+ * Two plays a day at +300 or longer, chosen for the best chance of hitting, not the biggest payout.
+ * Chance is a range: [what the market says, what our estimate says], low to high.
+ */
+export function bigPlays(views, c = {}) {
+  const books = c.books || [], sound = (v) => v.p.tm && !v.p.inj && !v.p.to && !v.p.off && !v.p.lv && v.p.n >= 10 && v.fair != null && v.prob != null && v.edge > 0;
+  const mid = (v) => (v.prob + v.fair) / 2;
+  const single = views.filter((v) => sound(v) && v.best >= 300 && v.best <= 800 && beats(v) && v.p.nb >= 2 && v.season[0] >= 3 && Object.values(v.p.bk).filter((x) => x[v.side] != null).length >= 2)
+    .sort((a, b) => mid(b) * dec(b.best) ** 0.5 - mid(a) * dec(a.best) ** 0.5)[0] || null;
+  // Legs: priced better than fair at one shared book, two-sided fair price from several books, different games.
+  let parlay = null;
+  const legs = views.filter((v) => sound(v) && !v.p.fe && !v.p.alt && v.p.nb >= 4 && v.edge >= 0.02);
+  for (const bk of books) {
+    const at = legs.map((v) => ({ v, price: v.p.bk[bk]?.[v.side] })).filter((x) => x.price != null && dec(x.price) >= 1.5 && dec(x.price) <= 3 && x.v.fair * dec(x.price) > 1.005 && x.v.fair * dec(x.price) < 1.15)
+      .sort((a, b) => mid(b.v) * dec(b.price) - mid(a.v) * dec(a.price)).slice(0, 14);
+    const consider = (xs) => {
+      const pay = xs.reduce((s, x) => s * dec(x.price), 1); if (pay < 4 || pay > 8) return;
+      const chance = xs.reduce((s, x) => s * mid(x.v), 1), score = chance * pay ** 0.5;
+      if (!parlay || score > parlay.score) parlay = { score, bk, pay, legs: xs, lo: xs.reduce((s, x) => s * x.v.fair, 1), hi: xs.reduce((s, x) => s * x.v.prob, 1) };
+    };
+    for (let i = 0; i < at.length; i++) for (let j = i + 1; j < at.length; j++) {
+      if (at[i].v.p.e === at[j].v.p.e) continue;
+      consider([at[i], at[j]]);
+      for (let k = j + 1; k < at.length; k++) if (at[k].v.p.e !== at[i].v.p.e && at[k].v.p.e !== at[j].v.p.e) consider([at[i], at[j], at[k]]);
+    }
+  }
+  const leg = (v, price) => ({ i: v.p.i, l: v.p.l, s: v.side, price });
+  const american = (d) => Math.round(d >= 2 ? (d - 1) * 100 : -100 / (d - 1));
+  return {
+    single: single && { bk: single.book, price: single.best, lo: Math.min(single.fair, single.prob), hi: Math.max(single.fair, single.prob), legs: [leg(single, single.best)] },
+    parlay: parlay && { bk: parlay.bk, price: american(parlay.pay), lo: parlay.lo, hi: parlay.hi, legs: parlay.legs.map((x) => leg(x.v, x.price)) },
+  };
+}
+/** win / loss / push-adjusted payout for a play once its legs are graded, or null while any leg is open. */
+export function gradePlay(play, resOf) {
+  let pay = 1, open = false, live = 0;
+  for (const g of play.legs) {
+    const r = resOf(g.i);
+    if (r == null) { open = true; continue; }
+    if (r === 'dnp' || r === g.l) continue; // a void leg drops out of the parlay
+    if (r > g.l === !!g.s) return { r: 'loss', profit: -1 };
+    pay *= dec(g.price); live++;
+  }
+  return open ? null : live ? { r: 'win', profit: pay - 1 } : { r: 'push', profit: 0 };
+}

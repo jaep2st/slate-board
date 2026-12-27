@@ -85,3 +85,13 @@ test('learning keeps real edges and drops fake ones', () => {
   assert.ok(L.learn({ d: day(0) })['NBA|player_points'].t < .35);
   assert.ok(L.learn({ d: { tune: { 'NBA|player_points': [.05, 0, 20] } } })['NBA|player_points'].t > .9);
 });
+
+test('big plays', async () => {
+  const C = await import('../site/core.js');
+  const mk = (i, e, prob, fair, price, bk = 'fanduel') => { const p = { i, e, p: i, tm: 'x', n: 20, nb: 5, bk: { [bk]: [price, -120], draftkings: [price - 5, -115] }, g: [], sn: [10, 10, 0], q: prob, f: fair, st: 0, l: 1.5, k: 'basketball_nba', m: 'player_threes' }; return C.view(p, { books: ['fanduel', 'draftkings'] }); };
+  const v = [mk('a', 'g1', .58, .52, 105), mk('b', 'g2', .57, .52, 104), mk('c', 'g1', .6, .53, 100), mk('d', 'g3', .31, .26, 320)];
+  const x = C.bigPlays(v, { books: ['fanduel', 'draftkings'] });
+  assert.equal(x.single.legs[0].i, 'd'); assert.ok(x.parlay.price >= 300); assert.ok(new Set(x.parlay.legs.map((g) => v.find((y) => y.p.i === g.i).p.e)).size === x.parlay.legs.length);
+  const two = { legs: [{ i: 'a', l: 1.5, s: 0, price: 100 }, { i: 'b', l: 1.5, s: 1, price: 100 }] }, res = (o) => (i) => o[i];
+  assert.equal(C.gradePlay(two, res({ a: 2, b: 1 })).profit, 3); assert.equal(C.gradePlay(two, res({ a: 1 })).r, 'loss'); assert.equal(C.gradePlay(two, res({ a: 2 })), null); assert.equal(C.gradePlay(two, res({ a: 2, b: 'dnp' })).profit, 1);
+});
