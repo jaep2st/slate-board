@@ -466,6 +466,17 @@ function draw() {
   if (!meta) { $('#main').innerHTML = empty('Waiting for the first update', 'The board fills in after the first scheduled run.'); return; }
   ({ live: drawLive, best: drawBest, props: drawProps, bets: drawBets, more: drawMore })[tab]();
 }
+/* Phones keep an old copy of the page for a while. Compare with what is published and move to the new one. */
+const BUILD = 'dev';
+async function refreshApp() {
+  if (BUILD === 'dev' || $('#sheet').open) return;
+  try {
+    const v = (await (await fetch(`version.txt?t=${Date.now()}`, { cache: 'no-store' })).text()).trim();
+    if (!/^[0-9a-f]{7,40}$/.test(v) || v === BUILD || new URLSearchParams(location.search).get('u') === v) return;
+    try { sessionStorage.setItem('tab', tab); } catch {}
+    location.replace(`${location.pathname}?u=${v}`);
+  } catch {}
+}
 async function load() {
   day = etNow(); try { meta = await get('meta.json'); } catch {}
   date ??= day;
@@ -543,5 +554,7 @@ document.addEventListener('change', (e) => {
   else if (d.cfg) { const x = parseFloat(t.value.replace('+', '')); if (!(/Odds/.test(d.cfg) ? Math.abs(x) >= 100 : x > 0)) { t.value = cfg[d.cfg]; return toast('That value will not work'); } cfg[d.cfg] = x; if (store.set('cfg2', cfg)) toast('Saved'); }
   else if (d.book) { cfg.books = [...document.querySelectorAll('[data-book]:checked')].map((x) => x.dataset.book); if (store.set('cfg2', cfg)) toast('Saved'); }
 });
-document.addEventListener('visibilitychange', () => { if (tab === 'live') { if (!document.hidden) pollLive(true); return; } if (document.hidden || !day || $('#sheet').open || tab === 'more') return; if (day !== etNow()) { date = null; load(); } else if (!meta || Date.now() - Date.parse(meta.updated) > 18e5) load(); });
-load();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshApp(); if (tab === 'live') { if (!document.hidden) pollLive(true); return; } if (document.hidden || !day || $('#sheet').open || tab === 'more') return; if (day !== etNow()) { date = null; load(); } else if (!meta || Date.now() - Date.parse(meta.updated) > 18e5) load(); });
+try { tab = sessionStorage.getItem('tab') || tab; sessionStorage.removeItem('tab'); } catch {}
+refreshApp();
+load().then(() => { if (tab === 'live') pollLive(true); });
