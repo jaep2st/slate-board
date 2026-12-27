@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS } from './config.mjs';
-import { dec, view, pickBest, pickLong } from '../site/core.js';
+import { view, pickBest, pickLong } from '../site/core.js';
 import { etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, toMinutes, mainPlayers, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
@@ -379,33 +379,49 @@ function gradeDay(b) {
   return out;
 }
 
-/** Phone alerts through the free ntfy app, only if a topic has been set up. At most 10 a day, 9am to 11pm ET. */
+/**
+ * One phone message a day through the free ntfy app, only if a topic has been set up. Up to three picks and one longshot,
+ * ranked by expected return so bigger payouts rise, plus how the last card did. No strong picks means no message.
+ * Weekends from 11am ET, weekdays from 4:30pm, never after 9pm.
+ */
 const TOPIC = (process.env.NTFY_TOPIC || '').trim();
+function cardPicks(b) {
+  const live = b.props.filter((p) => !p.off && !p.lv && !p.to && !(p.lu && p.lu[0] === 'bench') && Date.parse(b.ev[p.e]?.t) - NOW > 10 * 6e4 && NOW - Date.parse(p.at) < 3.5 * H).map((p) => view(p, { books: DEFAULT_BOOKS }));
+  const best = pickBest(live, {}).filter((v) => v.edge >= 0.04 && v.p.n >= 10 && v.units >= 0.25).sort((x, y) => y.ev - x.ev).slice(0, 3);
+  const who = new Set(best.map((v) => v.p.p)), long = pickLong(live).find((v) => !who.has(v.p.p) && v.p.n >= 10 && v.season[0] >= 3 && v.ev >= 0.15);
+  return { best, long };
+}
+function gradeCard(d) {
+  const b = boards[d] || readJson(f('boards', d + '.json'), { props: [] }), out = [0, 0, 0, 0];
+  for (const c of state.cards?.[d] || []) {
+    const r = b.props.find((p) => p.i === c.i)?.res;
+    if (typeof r !== 'number' || r === c.l) continue;
+    const win = r > c.l === !c.s;
+    out[0]++; out[1] += win ? 1 : 0; out[2] += c.f; out[3] += win ? decimal(c.price) - 1 : -1;
+  }
+  return out;
+}
 async function sendAlerts() {
   if (!TOPIC) return;
   const post = async (title, message) => {
-    try { const r = await fetch(process.env.NTFY_BASE || 'https://ntfy.sh', { method: 'POST', body: JSON.stringify({ topic: TOPIC, title, message, click: SITE, tags: ['chart_with_upwards_trend'] }), signal: AbortSignal.timeout(15000) }); return r.ok; } catch { return false; }
+    try { const r = await fetch(process.env.NTFY_BASE || 'https://ntfy.sh', { method: 'POST', body: JSON.stringify({ topic: TOPIC, title, message, click: SITE }), signal: AbortSignal.timeout(15000) }); return r.ok; } catch { return false; }
   };
-  const al = (state.alerts ||= { sent: {} });
-  if (!al.hello) { if (await post('Slate alerts are on', 'You will hear about strong picks and better prices, up to 10 a day.')) al.hello = 1; else { notes.push('Phone alerts are not going through. Check the NTFY_TOPIC secret.'); return; } }
-  if (al.day !== today) { al.day = today; al.count = 0; }
-  for (const i in al.sent) if (NOW - al.sent[i].at > 48 * H) delete al.sent[i];
-  const hour = +new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(NOW);
-  if (hour < 9 || hour >= 23) return;
-  const lines = [];
-  for (const d of [today, addDays(today, 1)]) {
-    const b = boards[d];
-    const next = b.props.filter((p) => { const t = Date.parse(b.ev[p.e]?.t) - NOW; return !p.off && t > 0 && t < 6 * H; }).map((p) => view(p, { books: DEFAULT_BOOKS }));
-    for (const v of pickBest(next, {})) {
-      const was = al.sent[v.p.i], better = was && was.l === v.p.l && was.s === v.side && dec(v.best) > dec(was.price) * 1.05;
-      if (v.units < 0.5 || v.edge < 0.04 || (was && !better) || al.count >= 10) continue;
-      const s = SPORTS[v.p.k], label = s.markets[v.p.m].label;
-      lines.push(`${better ? 'Better price: ' : ''}${v.p.p} ${s.markets[v.p.m].thr ? (v.side ? 'No ' : '') + label : `${v.side ? 'Under' : 'Over'} ${v.p.l} ${label}`} ${v.best > 0 ? '+' : ''}${v.best} ${BOOKS[v.book].n}. ${Math.round(v.prob * 100)}% chance, needs ${Math.round(v.need * 100)}%.`);
-      al.sent[v.p.i] = { at: NOW, price: v.best, l: v.p.l, s: v.side }; al.count++;
-    }
-  }
-  if (lines.length && !(await post(lines.length === 1 ? 'New pick' : `${lines.length} new picks`, lines.join('\n')))) notes.push('A phone alert did not go through.');
-  console.log(`Alerts: ${lines.length} picks`);
+  const al = (state.alerts ||= {}); delete al.sent; delete al.count; delete al.day; state.cards ||= {};
+  if (!al.hello) { if (await post('Slate alerts are on', 'You will get one message a day with the best picks. Quiet days stay quiet.')) al.hello = 1; else { notes.push('Phone alerts are not going through. Check the NTFY_TOPIC secret.'); return; } }
+  if (state.cards[today]) return;
+  const et = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(NOW).map((x) => [x.type, x.value]));
+  const clock = +et.hour + et.minute / 60;
+  if (clock < (/Sat|Sun/.test(et.weekday) ? 11 : 16.5) || clock >= 21) return;
+  const { best, long } = cardPicks(boards[today]);
+  if (!best.length || (best.length < 2 && clock < 18)) return console.log(`Daily card: waiting, ${best.length} strong picks so far`);
+  const name = (v) => { const m = SPORTS[v.p.k].markets[v.p.m]; return m.thr === v.p.l + 0.5 ? (v.side ? 'No ' : '') + m.label : `${v.side ? 'Under' : 'Over'} ${v.p.l} ${m.label}`; };
+  const line = (v) => `${v.p.p}, ${name(v)}\n${v.best > 0 ? '+' : ''}${v.best} ${BOOKS[v.book].n}, ${Math.round(v.prob * 100)}% chance, needs ${Math.round(v.need * 100)}%`;
+  const last = Object.keys(state.cards).filter((d) => d < today).sort().pop(), g = last && gradeCard(last);
+  const text = best.map((v, i) => `${i + 1}. ${line(v)}`).concat(long ? [`Longshot: ${line(long)}`] : [], g?.[0] ? [`Last card: ${g[1]}-${g[0] - g[1]}, ${g[3] > 0 ? '+' : ''}${g[3].toFixed(1)}u at 1u each`] : []).join('\n\n');
+  if (!(await post(best.length === 1 ? "Today's best bet" : `Today's ${best.length} best bets`, text))) { notes.push("Today's phone alert did not go through."); return; }
+  state.cards[today] = [...best, ...(long ? [long] : [])].map((v) => ({ i: v.p.i, l: v.p.l, s: v.side, price: v.best, f: r3(v.fair) }));
+  for (const d in state.cards) if (d < addDays(today, -KEEP_DAYS)) delete state.cards[d];
+  console.log(`Daily card sent: ${best.length} picks${long ? ' and a longshot' : ''}`);
 }
 
 async function main() {
@@ -432,7 +448,7 @@ async function main() {
     const b = boards[d];
     if (!b.props.length) continue;
     save(f('boards', d + '.json'), b);
-    if (d <= today) report[d] = gradeDay(b);
+    if (d <= today) { report[d] = gradeDay(b); if (state.cards?.[d]) report[d].card = gradeCard(d); }
   }
   save(f('report.json'), report);
   save(f('tune.json'), learn(report));

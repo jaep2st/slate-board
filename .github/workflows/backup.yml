@@ -1,7 +1,7 @@
 name: Backup trigger
 on:
   schedule:
-    - cron: '3,33 * * * *'
+    - cron: '12,42 * * * *'
   workflow_dispatch:
 permissions:
   actions: write
