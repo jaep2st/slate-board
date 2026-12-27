@@ -217,11 +217,12 @@ async function espnFill(k) {
 async function espnLive(k) {
   for (const e of events(k).filter((e) => e.es && !e.dup && !e.p && Date.parse(e.t) < NOW && Date.parse(e.t) > NOW - 6 * H)) {
     const be = boards[etDate(e.t)]?.ev?.[k + ':' + e.id];
-    if (!be || be.f1) continue;
+    if (!be || (be.f1 && be.fv)) continue;
     try {
       const r = await fetch(`${process.env.ESPN_BASE || 'https://site.api.espn.com'}/apis/site/v2/sports/football/${ESPN[k]}/summary?event=${encodeURIComponent(e.es)}`, { signal: AbortSignal.timeout(20000) });
-      const b = r.ok ? espnBox(await r.json(), true) : null, who = b?.o?.[0] && b.p.find((x) => x[0] === b.o[0]);
-      if (who) { be.f1 = [who[0], who[1], who[2]]; be.seen = b.p.map((x) => x[0]); }
+      const j = r.ok ? await r.json() : null, b = j && espnBox(j, true), who = b?.o?.[0] && b.p.find((x) => x[0] === b.o[0]);
+      if (who) { be.f1 = [who[0], who[1], who[2]]; be.fv = 1; be.seen = b.p.map((x) => x[0]); }
+      for (const x of (j?.scoringPlays || []).slice(0, 4)) console.log(`  ${x.type?.text} | ${x.text}`);
       console.log(`${e.a} at ${e.h}: first TD ${who ? who[1] : b ? 'not scored yet or not matched' : 'unavailable'}`);
     } catch { console.log(`${e.a} at ${e.h}: ESPN unavailable`); }
   }
@@ -264,7 +265,7 @@ function buildBoards(active) {
       for (const d of dates) if (d !== date && boards[d].ev[key]) { delete boards[d].ev[key]; boards[d].props = boards[d].props.filter((p) => p.e !== key); } // game moved
       const b = loadBoard(date), now = rows.map((r) => describe(r, k, e, ix)).filter((p) => !p.alt || p.sn?.[0]), ids = new Set(now.map((p) => p.i));
       const old = b.props.filter((p) => !late[key] && p.e === key && !ids.has(p.i)).map((p) => ({ ...p, off: 1 })); // line taken down
-      b.ev[key] = { k, h: e.h, a: e.a, t: e.t, hb: ix.abbr[e.h], ab: ix.abbr[e.a], ...(b.ev[key]?.f1 ? { f1: b.ev[key].f1, seen: b.ev[key].seen } : {}), ...(late[key] ? { late: late[key], mix: 1 } : {}) };
+      b.ev[key] = { k, h: e.h, a: e.a, t: e.t, hb: ix.abbr[e.h], ab: ix.abbr[e.a], ...(b.ev[key]?.f1 ? { f1: b.ev[key].f1, seen: b.ev[key].seen, fv: b.ev[key].fv } : {}), ...(late[key] ? { late: late[key], mix: 1 } : {}) };
       b.props = b.props.filter((p) => p.e !== key).concat(now, old);
     }
     // Refresh history on props that are waiting for tip, and grade finished ones.

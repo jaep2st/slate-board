@@ -19,7 +19,7 @@ const av = (p, e) => { const t = p.tm || p.p, h = [...t].reduce((a, c) => (a * 3
 const begun = (e) => Date.parse(e.t) <= Date.now(), when = (e) => (e.st === 'f' ? 'Final' : e.st === 'x' ? 'Not played' : begun(e) ? 'Started' : new Date(e.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
 const game = (e) => `${esc(code(e, false))} at ${esc(code(e, true))}`;
 const result = (res, l, s) => (res == null ? null : res === 'dnp' ? 'dnp' : res === l ? 'push' : res > l === !s ? 'win' : 'loss');
-const resTag = (p, side) => { const r = result(p.res, p.l, side); return r ? `<span class="tag ${r === 'win' ? 'g' : r === 'loss' ? 'r' : ''}">${{ win: 'Hit', loss: 'Missed', push: 'Push', dnp: 'Did not play' }[r]}${typeof p.res === 'number' ? ', finished with ' + p.res : ''}</span>` : ''; };
+const resTag = (p, side) => { const r = result(p.res, p.l, side); return r ? `<span class="tag ${r === 'win' ? 'g' : r === 'loss' ? 'r' : ''}">${{ win: 'Hit', loss: 'Missed', push: 'Push', dnp: 'Did not play' }[r]}${typeof p.res === 'number' && !meta.thr?.[p.k]?.[p.m] ? ', finished with ' + p.res : ''}</span>` : ''; };
 function toast(m) { const t = $('#toast'); ($('#sheet').open ? $('#sheet') : document.body).append(t); t.textContent = m; requestAnimationFrame(() => t.classList.add('on')); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2200); }
 async function get(p) { const r = await fetch(`data/${p}?v=${Math.floor(Date.now() / 6e4)}`); if (!r.ok) throw new Error(r.status); return r.json(); }
 async function load1(d, again) { if (again || !boards[d]) try { boards[d] = await get(`boards/${d}.json`); } catch { boards[d] ??= { ev: {}, props: [] }; } return boards[d]; }
