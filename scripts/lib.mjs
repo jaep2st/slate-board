@@ -106,14 +106,14 @@ export function scorers(k, plays) {
 }
 
 /** Turn one event's odds into one row per player and market. */
-export function readEvent(ev, sport, now) {
+export function readEvent(ev, sport, now, late = false) {
   const rows = new Map(), idByName = new Map();
   const all = [];
   for (const b of ev.bookmakers || []) {
     if (!BOOKS[b.key]) continue;
     for (const m of b.markets || []) {
       const spec = sport.markets[m.key];
-      if (!spec || m.period || m.suspended_at) continue;
+      if (!spec || m.period || (m.suspended_at && !late)) continue;
       for (const o of m.outcomes || []) {
         if (o.dfs_odds_type || (o.liquidity != null && o.liquidity < 25)) continue;
         if (o.last_seen_at && now - Date.parse(o.last_seen_at) > 6 * 36e5) continue;
