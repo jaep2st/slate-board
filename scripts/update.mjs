@@ -213,6 +213,20 @@ async function espnFill(k) {
   console.log(`${SPORTS[k].name}: ${got} of ${need.length} games filled from ESPN, ${bad} failed`);
 }
 
+/** First touchdown of games being played right now, so it shows before the final whistle. */
+async function espnLive(k) {
+  for (const e of events(k).filter((e) => e.es && !e.dup && !e.p && Date.parse(e.t) < NOW && Date.parse(e.t) > NOW - 6 * H)) {
+    const be = boards[etDate(e.t)]?.ev?.[k + ':' + e.id];
+    if (!be || be.f1) continue;
+    try {
+      const r = await fetch(`${process.env.ESPN_BASE || 'https://site.api.espn.com'}/apis/site/v2/sports/football/${ESPN[k]}/summary?event=${encodeURIComponent(e.es)}`, { signal: AbortSignal.timeout(20000) });
+      const b = r.ok ? espnBox(await r.json(), true) : null, who = b?.o?.[0] && b.p.find((x) => x[0] === b.o[0]);
+      if (who) { be.f1 = [who[0], who[1], who[2]]; be.seen = b.p.map((x) => x[0]); }
+      console.log(`${e.a} at ${e.h}: first TD ${who ? who[1] : b ? 'not scored yet or not matched' : 'unavailable'}`);
+    } catch { console.log(`${e.a} at ${e.h}: ESPN unavailable`); }
+  }
+}
+
 const boards = {};
 const loadBoard = (d) => (boards[d] ||= readJson(f('boards', d + '.json'), { date: d, ev: {}, props: [] }));
 
@@ -229,7 +243,7 @@ function describe(row, k, e, ix) {
   const inj = injuries[k]?.[row.pid] || injuries[k]?.[norm(row.player) + '|' + norm(team)];
   const l10 = vals.slice(0, 10), mean = l10.reduce((a, b) => a + b, 0) / (l10.length || 1);
   return {
-    i: `${k}:${e.id}:${row.pk}:${row.mk}${row.alt ? '~' + row.line : ''}`, ...(row.fe ? { fe: 1 } : {}), ...(row.alt ? { alt: 1 } : {}), ...(row.lv ? { lv: 1 } : {}), k, e: `${k}:${e.id}`, p: row.player, pid: row.pid, tm: team, m: row.mk, l: row.line,
+    i: `${k}:${e.id}:${row.pk}:${row.mk}${row.alt ? '~' + row.line : ''}`, ...(row.fe ? { fe: 1 } : {}), ...(row.alt ? { alt: 1 } : {}), ...(row.lv ? { lv: 1 } : {}), ...(row.np ? { np: 1 } : {}), k, e: `${k}:${e.id}`, p: row.player, pid: row.pid, tm: team, m: row.mk, l: row.line,
     f: r3(row.fair?.p), nb: row.fair?.n || 0, bk: row.bk, ol: row.others,
     q: r3(m?.adj), n: vals.length, sn: m ? [m.over, m.under, m.push] : null, st: streak(vals, row.line),
     sd: l10.length > 4 ? r3(Math.sqrt(l10.reduce((a, b) => a + (b - mean) ** 2, 0) / l10.length)) : null, av: l10.length ? r3(mean) : null,
@@ -250,7 +264,7 @@ function buildBoards(active) {
       for (const d of dates) if (d !== date && boards[d].ev[key]) { delete boards[d].ev[key]; boards[d].props = boards[d].props.filter((p) => p.e !== key); } // game moved
       const b = loadBoard(date), now = rows.map((r) => describe(r, k, e, ix)).filter((p) => !p.alt || p.sn?.[0]), ids = new Set(now.map((p) => p.i));
       const old = b.props.filter((p) => !late[key] && p.e === key && !ids.has(p.i)).map((p) => ({ ...p, off: 1 })); // line taken down
-      b.ev[key] = { k, h: e.h, a: e.a, t: e.t, hb: ix.abbr[e.h], ab: ix.abbr[e.a], ...(late[key] ? { late: late[key], mix: 1 } : {}) };
+      b.ev[key] = { k, h: e.h, a: e.a, t: e.t, hb: ix.abbr[e.h], ab: ix.abbr[e.a], ...(b.ev[key]?.f1 ? { f1: b.ev[key].f1, seen: b.ev[key].seen } : {}), ...(late[key] ? { late: late[key], mix: 1 } : {}) };
       b.props = b.props.filter((p) => p.e !== key).concat(now, old);
     }
     // Refresh history on props that are waiting for tip, and grade finished ones.
@@ -260,7 +274,14 @@ function buildBoards(active) {
       if (!e) continue;
       be.h = e.h; be.a = e.a; be.hb ||= ix.abbr[e.h]; be.ab ||= ix.abbr[e.a];
       if (e.x && !e.p) { be.st = 'x'; continue; }
+      // A game added after kickoff has no first TD market left, so list its players with history and no odds.
+      if (be.late && SPORTS[k].markets.player_1st_td && !boards[d].props.some((p) => p.e === key && p.m === 'player_1st_td'))
+        for (const p of boards[d].props.filter((p) => p.e === key && p.m === 'player_anytime_td' && !p.alt))
+          boards[d].props.push(describe({ pk: p.i.split(':').slice(2, -1).join(':'), player: p.p, pid: p.pid, mk: 'player_1st_td', line: 0.5, bk: {}, others: [], fair: null, lv: 1, np: 1 }, k, e, ix));
       const mine = boards[d].props.filter((p) => p.e === key);
+      if (be.f1) for (const p of mine) if (p.m === 'player_1st_td' && p.res == null) {
+        if (p.pid === be.f1[0] || norm(p.p) === norm(be.f1[1])) p.res = 1; else if (be.seen?.includes(p.pid)) p.res = 0;
+      }
       if (e.p) {
         be.st = 'f';
         for (const p of mine) {
@@ -314,7 +335,7 @@ async function main() {
     for (const [k, s] of Object.entries(SPORTS)) await attempt(s.name + ' schedule', () => refreshSchedule(k, s));
     active = Object.keys(SPORTS).filter((k) => events(k).some((e) => Math.abs(Date.parse(e.t) - NOW) < 4.5 * 24 * H));
     for (const k of active) { await attempt(SPORTS[k].name + ' odds', () => refreshOdds(k, SPORTS[k])); if (fresh[k]?.size) await attempt(SPORTS[k].name + ' injuries', () => refreshInjuries(k)); }
-    for (const k of active) if (ESPN[k]) await attempt(SPORTS[k].name + ' box scores', () => espnFill(k));
+    for (const k of active) if (ESPN[k]) await attempt(SPORTS[k].name + ' box scores', async () => { await espnFill(k); await espnLive(k); });
     // Keep enough requests for the rest of the day's odds, spend what is left on box scores.
     const hoursLeft = 24 - (NOW % (24 * H)) / H;
     const budget = Math.min(450, Math.max(0, remaining - Math.ceil(hoursLeft * 14) - 10));

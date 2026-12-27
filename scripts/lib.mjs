@@ -263,8 +263,8 @@ export function unify(d, k, now, listed = () => false) {
 }
 
 /** ESPN football summary -> our box score rows plus [first, last] touchdown scorer. Null if the game isn't final. */
-export function espnBox(j) {
-  if (j?.header?.competitions?.[0]?.status?.type?.completed !== true || !j.boxscore?.players?.length) return null;
+export function espnBox(j, live = false) {
+  if ((!live && j?.header?.competitions?.[0]?.status?.type?.completed !== true) || !j?.boxscore?.players?.length) return null;
   const by = new Map();
   for (const t of j.boxscore.players) for (const g of t.statistics || []) for (const a of g.athletes || []) {
     const id = 'espn:' + a.athlete.id;
