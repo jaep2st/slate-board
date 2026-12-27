@@ -43,7 +43,9 @@ export function hitModel(values, line, fair) {
   });
   if (!w) return null;
   const rate = h / w, neff = (w * w) / w2;
-  const adj = fair == null ? null : (neff * rate + PRIOR_GAMES * fair) / (neff + PRIOR_GAMES);
+  // Rare events need far more proof: two hits in five games says little about a 3% shot.
+  const prior = fair == null ? 0 : Math.max(PRIOR_GAMES, 4 / Math.max(0.005, Math.min(fair, 1 - fair)));
+  const adj = fair == null ? null : (neff * rate + prior * fair) / (neff + prior);
   return { over, under, push, rate, neff, adj };
 }
 
@@ -84,7 +86,8 @@ export function readOutcome(o, spec) {
   else if (low === 'under' || low === 'no') side = 1;
   else if (plus) { side = 0; line = +plus[1] - 0.5; }
   else { side = 0; player = name; }
-  if (line == null && spec.thr) line = spec.thr - 0.5;
+  // Some books send yes/no markets with a placeholder line, so the market's own threshold wins.
+  if (spec.thr && (line == null || spec.thr > 1 || spec.field || low === 'yes' || low === 'no')) line = spec.thr - 0.5;
   if (!player || line == null || !okPrice(o.price)) return null;
   return { player: String(player).replace(/\s*\([^)]*\)\s*$/, '').trim(), side, line: +line, pid: o.player_id || null };
 }

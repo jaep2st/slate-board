@@ -45,3 +45,8 @@ test('first TD prices scale to 100%', () => {
   const r = L.readEvent({ bookmakers: [{ key: 'draftkings', markets: [{ key: 'player_1st_td', outcomes }] }] }, SPORTS.football_nfl, Date.now());
   near(r[0].fair.p, .1); assert.equal(r[0].fe, 1);
 });
+
+test('longshots need more proof, and placeholder lines are ignored', () => {
+  assert.ok(L.hitModel([1, 1, 0, 0, 0], .5, .03).adj < .05);
+  assert.equal(L.readOutcome({ name: 'Yes', description: 'A B', point: .5, price: 150 }, { thr: 2 }).line, 1.5);
+});
