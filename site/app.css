@@ -48,3 +48,4 @@ table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:11px 6px 
 .pad{padding:4px 16px}.field{padding:12px 0;border-bottom:1px solid var(--line)}.field:last-child{border:0}.field label{display:flex;justify-content:space-between;align-items:center;gap:16px}.field input:not([type=checkbox]){width:112px;text-align:right}.field p{font-size:13px;color:var(--dim)}input[type=checkbox]{width:24px;height:24px;accent-color:var(--go)}
 #toast{position:fixed;z-index:9;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translate(-50%,8px);background:var(--ink);color:var(--bg);font-weight:600;font-size:15px;padding:12px 18px;border-radius:14px;opacity:0;pointer-events:none;transition:.2s}#toast.on{opacity:1;transform:translate(-50%,0)}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.head .dim.sm{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

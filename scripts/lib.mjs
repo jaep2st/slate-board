@@ -196,7 +196,7 @@ export function abbrTeams(events) {
 
 /** Player game logs and "allowed" averages from stored box scores. */
 export function buildIndex(events, sport) {
-  const done = events.filter((e) => e.p && e.p.length).sort((x, y) => (x.t < y.t ? 1 : -1));
+  const done = events.filter((e) => !e.dup && e.p && e.p.length).sort((x, y) => (x.t < y.t ? 1 : -1));
   for (const e of done) if (e.o) for (const r of e.p) if (r[0]) Object.assign(r[3], { first_score: +(r[0] === e.o[0]), last_score: +(r[0] === e.o[1]) });
   const known = new Set();
   for (const e of done) for (const r of e.p) for (const k in r[3]) known.add(k);
@@ -244,3 +244,43 @@ export function findLog(ix, pid, name, ev) {
   return l.some((g) => g.team !== mine[0].team && days.has(g.t.slice(0, 10))) ? mine : l;
 }
 export const r3 = (x) => (x == null ? null : Math.round(x * 1e4) / 1e4);
+
+/** One name per team, however the feed spells it, and one entry per game. */
+export function unify(d, k, now, listed = () => false) {
+  const ev = Object.values(d.ev); d.nm ||= {};
+  for (const e of ev) for (const [n, key] of [[e.h, e.hk], [e.a, e.ak]]) if (key && n && n.length > (d.nm[key] || '').length) d.nm[key] = n;
+  for (const e of ev) { if (e.hk) e.h = d.nm[e.hk]; if (e.ak) e.a = d.nm[e.ak]; delete e.dup; }
+  const gap = (k === 'baseball_mlb' ? 1.5 : 8) * 36e5, groups = new Map();
+  const worth = (e) => (e.p ? 4 : 0) + (listed(e.id) ? 2 : 0) + (e.es ? 1 : 0);
+  for (const e of ev.filter((e) => Date.parse(e.t) < now).sort((x, y) => worth(y) - worth(x))) {
+    const g = [e.h, e.a].sort().join('|');
+    if (!groups.has(g)) groups.set(g, []);
+    const twin = groups.get(g).find((x) => Math.abs(Date.parse(x.t) - Date.parse(e.t)) < gap);
+    if (twin) { e.dup = 1; twin.es ||= e.es; delete e.p; delete e.o; } else groups.get(g).push(e);
+  }
+}
+
+/** ESPN football summary -> our box score rows plus [first, last] touchdown scorer. Null if the game isn't final. */
+export function espnBox(j) {
+  if (j?.header?.competitions?.[0]?.status?.type?.completed !== true || !j.boxscore?.players?.length) return null;
+  const by = new Map();
+  for (const t of j.boxscore.players) for (const g of t.statistics || []) for (const a of g.athletes || []) {
+    const id = 'espn:' + a.athlete.id;
+    if (!by.has(id)) by.set(id, [id, a.athlete.displayName, t.team.abbreviation, { rushing_yards: 0, rushing_attempts: 0, rushing_tds: 0, receiving_yards: 0, receptions: 0, receiving_tds: 0, anytime_td: 0, first_td: 0 }]);
+    const s = by.get(id)[3], v = {};
+    (g.keys || []).forEach((key, i) => { const ks = key.split('/'), xs = String(a.stats?.[i] ?? '').split('/'); ks.forEach((q, n) => { const x = parseFloat(xs[n]); if (Number.isFinite(x)) v[q] = x; }); });
+    const put = (o) => { for (const [to, from] of Object.entries(o)) if (v[from] != null) s[to] = v[from]; };
+    if (g.name === 'passing') put({ passing_yards: 'passingYards', passing_tds: 'passingTouchdowns', passing_completions: 'completions', passing_attempts: 'passingAttempts', interceptions: 'interceptions' });
+    if (g.name === 'rushing') put({ rushing_yards: 'rushingYards', rushing_attempts: 'rushingAttempts', rushing_tds: 'rushingTouchdowns' });
+    if (g.name === 'receiving') put({ receiving_yards: 'receivingYards', receptions: 'receptions', receiving_tds: 'receivingTouchdowns' });
+    if (g.name === 'kicking') put({ field_goals_made: 'fieldGoalsMade', kicking_points: 'totalKickingPoints' });
+    if (g.name !== 'passing') for (const q in v) if (/touchdowns$/i.test(q) && v[q] > 0) s.anytime_td = 1;
+  }
+  // Scoring plays are written like "Jane Doe 5 Yd pass from ...", so the scorer is the name at the front.
+  const rows = [...by.values()].sort((a, b) => b[1].length - a[1].length);
+  const tds = (j.scoringPlays || []).filter((x) => /\bTD\b|touchdown/i.test(`${x.type?.text} ${x.type?.abbreviation} ${x.scoringType?.displayName}`));
+  const who = (x) => rows.find((r) => norm(x.text).startsWith(norm(r[1]) + ' '))?.[0] ?? null;
+  const o = [tds.length ? who(tds[0]) : null, tds.length ? who(tds.at(-1)) : null];
+  if (o[0]) by.get(o[0])[3].first_td = 1;
+  return { p: [...by.values()], o: j.scoringPlays ? o : undefined };
+}

@@ -50,3 +50,18 @@ test('longshots need more proof, and placeholder lines are ignored', () => {
   assert.ok(L.hitModel([1, 1, 0, 0, 0], .5, .03).adj < .05);
   assert.equal(L.readOutcome({ name: 'Yes', description: 'A B', point: .5, price: 150 }, { thr: 2 }).line, 1.5);
 });
+
+test('team spellings merge and repeat games drop out', () => {
+  const g = (id, h, a, t, x = {}) => ({ id, h, a, hk: 'canucks', ak: 'sharks', t, ...x });
+  const d = { ev: { 1: g('1', 'Canucks', 'Sharks', '2026-12-01T03:00:00Z'), 2: g('2', 'Vancouver Canucks', 'San Jose', '2026-12-01T03:10:00Z', { p: [[]] }), 3: g('3', 'Vancouver', 'San Jose Sharks', '2026-12-09T03:00:00Z') } };
+  L.unify(d, 'hockey_nhl', Date.parse('2026-12-20'));
+  assert.equal(d.ev[1].dup, 1); assert.ok(!d.ev[2].dup); assert.equal(d.ev[3].h, 'Vancouver Canucks'); assert.equal(d.ev[1].a, 'San Jose Sharks');
+});
+test('ESPN football box score', () => {
+  const ath = (id, n, stats) => ({ athlete: { id, displayName: n }, stats });
+  const r = L.espnBox({ header: { competitions: [{ status: { type: { completed: true } } }] }, boxscore: { players: [{ team: { abbreviation: 'NO' }, statistics: [
+    { name: 'passing', keys: ['completions/passingAttempts', 'passingYards', 'passingTouchdowns'], athletes: [ath('1', 'Al Passer', ['20/31', '250', '1'])] },
+    { name: 'receiving', keys: ['receptions', 'receivingYards', 'receivingTouchdowns'], athletes: [ath('2', 'Bo Catcher', ['5', '61', '1'])] }] }] },
+    scoringPlays: [{ type: { text: 'Field Goal Good', abbreviation: 'FG' }, text: 'Cy Kicker 30 Yd Field Goal' }, { type: { text: 'Passing Touchdown', abbreviation: 'TD' }, text: 'Bo Catcher 9 Yd pass from Al Passer (Kick)' }] });
+  assert.deepEqual(r.o, ['espn:2', 'espn:2']); assert.equal(r.p[0][3].passing_attempts, 31); assert.equal(r.p[1][3].first_td, 1); assert.equal(r.p[1][3].receiving_yards, 61);
+});

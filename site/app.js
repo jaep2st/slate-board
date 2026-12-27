@@ -79,7 +79,7 @@ function propRows() {
   let r = b.props.filter((p) => (F.sport === 'all' || p.k === F.sport) && (!F.game || p.e === F.game) && (!F.market || lab(p.k, p.m) === F.market) && (!q || [p.p, b.ev[p.e].h, b.ev[p.e].a].some((x) => x.toLowerCase().includes(q)))).map(view);
   if (F.odds) r = r.filter((v) => v.best != null && v.best >= F.odds);
   if (F.min) r = r.filter((v) => rate(v) != null && rate(v) >= F.min / 100);
-  const key = { edge: (v) => -(v.edge ?? -9), hit: (v) => -(rate(v) ?? -1) * 1e3 - v[F.n][1], odds: (v) => -(v.best == null ? 0 : dec(v.best)), time: (v) => Date.parse(b.ev[v.p.e].t) }[F.sort];
+  const none = (v) => (v.best == null ? 1e6 : 0), key = { edge: (v) => none(v) - (v.edge ?? -9), hit: (v) => none(v) - (rate(v) ?? -1) * 1e3 - v[F.n][1], odds: (v) => -(v.best == null ? 0 : dec(v.best)), time: (v) => Date.parse(b.ev[v.p.e].t) }[F.sort];
   return r.map((v) => [key(v), v]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
 }
 const pill = (id, cur, opts, on) => `<label class="pill ${on ? 'on' : ''}"><span>${esc(opts.find(([k]) => String(k) === String(cur))?.[1] ?? opts[0][1])}</span>${ico(I.d)}<select data-f="${id}" aria-label="${{ n: 'Sample size', min: 'Minimum hit rate', market: 'Market', odds: 'Odds', lm: 'Type of longshot', game: 'Game', sort: 'Sort by' }[id]}">${opts.map(([k, n]) => `<option value="${esc(k)}" ${String(k) === String(cur) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;

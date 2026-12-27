@@ -4,7 +4,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS } from './config.mjs';
 import { view, pickBest, pickLong } from '../site/core.js';
-import { etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, norm, decimal, r3 } from './lib.mjs';
+import { etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
 const BASE = process.env.PROPLINE_BASE || 'https://api.prop-line.com/v1';
@@ -17,7 +17,8 @@ const save = (p, o) => { fs.mkdirSync(path.dirname(p), { recursive: true }); con
 
 const state = readJson(f('state.json'), { ids: {}, season: {}, odds: {}, inj: {} });
 const notes = [];
-let used = 0, remaining = 1000, stop = null, nextSlot = 0;
+const utcDay = iso(NOW).slice(0, 10); // the request limit resets at midnight UTC
+let used = 0, remaining = state.quota?.day === utcDay ? state.quota.left : (readJson(f('meta.json'), {}).updated || '').startsWith(utcDay) ? readJson(f('meta.json'), {}).remaining ?? 1000 : 1000, stop = null, nextSlot = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function api(p, params = {}) {
@@ -52,22 +53,28 @@ const db = {}, loadDb = (k) => (db[k] ||= readJson(f('db', k + '.json.gz'), { ev
 const events = (k) => Object.values(loadDb(k).ev);
 const touched = new Set();
 
+const ids = (r) => ({ ...(r.home_team_key ? { hk: r.home_team_key } : {}), ...(r.away_team_key ? { ak: r.away_team_key } : {}), ...(r.espn_event_id ? { es: r.espn_event_id } : {}) });
+/** 1 when requests are plentiful, higher as they run short, so odds last until the reset. */
+const thrift = () => Math.min(8, Math.max(1, ((24 - (NOW % (24 * H)) / H) * 14) / Math.max(1, remaining)));
 async function refreshSchedule(k, s) {
-  const d = loadDb(k), first = NOW - (state.season[k] || 0) > 22 * H;
-  if (!first && NOW - (state.ids[k] || 0) < 5.5 * H) return;
+  const d = loadDb(k), near = events(k).some((e) => Math.abs(Date.parse(e.t) - NOW) < 4 * 24 * H);
+  const first = NOW - (state.season[k] || 0) > 22 * H || (near && !d.keyed);
+  if (!first && (!near || NOW - (state.ids[k] || 0) < 5.5 * H * thrift())) return;
   const rows = list(await api(`/sports/${k}/ids`, first ? { from: seasonStart(s), to: addDays(today, 3) } : {}));
+  if (first) d.keyed = 1;
   const start = seasonStart(s), gameKey = (h, a, t) => `${h}|${a}|${etDate(t)}`;
   const have = new Map(Object.values(d.ev).map((e) => [gameKey(e.h, e.a, e.t), e]));
   for (const r of rows) {
     if (!r.commence_time || !r.home_team || !r.away_team || etDate(r.commence_time) < start) continue;
     if (Date.parse(r.commence_time) > NOW + 4 * 24 * H) continue;
     const id = String(r.id);
-    if (d.ev[id]) { Object.assign(d.ev[id], { t: iso(Date.parse(r.commence_time)), h: r.home_team, a: r.away_team }); continue; }
+    if (d.ev[id]) { Object.assign(d.ev[id], { t: iso(Date.parse(r.commence_time)), h: r.home_team, a: r.away_team }, ids(r)); continue; }
     const k2 = gameKey(r.home_team, r.away_team, r.commence_time), twin = have.get(k2);
     const both = twin && Math.abs(Date.parse(twin.t) - Date.parse(r.commence_time)) < 1.5 * H; // doubleheaders are not twins
     if (both) continue;
-    have.set(k2, (d.ev[id] = { id, t: iso(Date.parse(r.commence_time)), h: r.home_team, a: r.away_team }));
+    have.set(k2, (d.ev[id] = { id, t: iso(Date.parse(r.commence_time)), h: r.home_team, a: r.away_team, ...ids(r) }));
   }
+  unify(d, k, NOW, (id) => Object.values(boards).some((b) => b.ev[k + ':' + id]));
   state.ids[k] = NOW; if (first) state.season[k] = NOW;
   touched.add(k);
 }
@@ -78,7 +85,7 @@ async function refreshOdds(k, s) {
   if (!up.length) return;
   const soon = Math.min(...up.map((e) => Date.parse(e.t))) - NOW, age = NOW - (state.odds[k] || 0);
   const every = soon < 3 * H ? 0.4 * H : soon < 14 * H ? 0.9 * H : 4 * H;
-  if (age < every) return;
+  if (age < every * thrift()) return;
   const params = { markets: Object.keys(s.markets).join(','), bookmakers: Object.keys(BOOKS).join(',') };
   let rows;
   try { rows = list(await api(`/sports/${k}/odds`, params)); }
@@ -89,7 +96,7 @@ async function refreshOdds(k, s) {
     const t = Date.parse(ev.commence_time);
     if (!(t > NOW) || etDate(t) > addDays(today, 1)) continue; // never take in-play prices
     const id = String(ev.id);
-    d.ev[id] ||= { id, t: iso(t), h: ev.home_team, a: ev.away_team };
+    d.ev[id] ||= { id, t: iso(t), h: d.nm?.[ev.home_team_key] || ev.home_team, a: d.nm?.[ev.away_team_key] || ev.away_team, ...ids(ev) };
     d.ev[id].t = iso(t);
     const r = readEvent(ev, s, NOW);
     if (r.length) fresh[k].set(id, r);
@@ -124,12 +131,12 @@ async function fetchBox(k, e, keep) {
   const by = new Map(), h = norm(e.h), a = norm(e.a);
   for (const x of r.stats || []) {
     const n = norm(x.player_name);
-    if (!n || n === h || n === a || !keep.has(x.stat_type)) continue;
+    if (!n || (!x.player_id && [h, a].some((t) => t === n || t.startsWith(n + ' ') || t.endsWith(' ' + n))) || !keep.has(x.stat_type)) continue;
     const id = (x.player_id || n) + '|' + (x.team_abbr || '');
     if (!by.has(id)) by.set(id, [x.player_id || null, x.player_name, x.team_abbr || null, {}]);
     by.get(id)[3][x.stat_type] = x.stat_value;
   }
-  if (by.size) { e.p = [...by.values()]; delete e.q; delete e.n; }
+  if (by.size) { e.p = [...by.values()]; delete e.q; delete e.n; delete e.fe; }
   else if ((e.n = (e.n || 0) + 1) >= 4 || age > 5 * 24 * H) e.x = 1; // nothing on file, stop asking
 }
 
@@ -150,17 +157,42 @@ function boxQueue(active) {
     const playing = new Set();
     for (const e of ev) { const d = etDate(e.t); if (d >= today && d <= addDays(today, 1)) { playing.add(e.h); playing.add(e.a); } }
     const seen = {};
-    for (const e of ev.filter((e) => Date.parse(e.t) < NOW - 2.3 * H).sort((x, y) => (x.t < y.t ? 1 : -1))) {
+    for (const e of ev.filter((e) => !e.dup && Date.parse(e.t) < NOW - 2.3 * H).sort((x, y) => (x.t < y.t ? 1 : -1))) {
       let depth = 99;
       for (const t of [e.h, e.a]) { seen[t] = (seen[t] || 0) + 1; if (playing.has(t)) depth = Math.min(depth, seen[t]); }
       const listed = etDate(e.t) >= addDays(today, -3) && boards[etDate(e.t)]?.ev?.[k + ':' + e.id];
       if (e.p && !e.o && !e.ox && PLAYS.includes(k) && (depth < 99 || listed) && !(e.oq && NOW - e.oq < 0.9 * H)) q.push({ k, e, plays: 1, pr: listed ? -0.5 : 60 + s.rank * 3 + Math.min(depth, 40) / 10 });
+      if (e.fe) q.push({ k, e, pr: 70 + s.rank }); // swap ESPN's box score for the fuller one when requests allow
       if (e.p || e.x || (e.q && NOW - e.q < 0.9 * H)) continue;
       const grade = etDate(e.t) >= addDays(today, -3) && boards[etDate(e.t)]?.ev?.[k + ':' + e.id];
       q.push({ k, e, pr: grade ? -1 : (depth <= 10 ? 0 : depth < 99 ? 20 : 40) + s.rank * 3 + Math.min(depth, 40) / 10 });
     }
   }
   return q.sort((x, y) => x.pr - y.pr);
+}
+
+/** Football box scores and touchdown order from ESPN's public pages, which don't use up PropLine requests. */
+const ESPN = { football_nfl: 'nfl', football_ncaaf: 'college-football' };
+async function espnFill(k) {
+  const near = new Set();
+  for (const e of events(k)) { const d = etDate(e.t); if (d >= today && d <= addDays(today, 1)) { near.add(e.h); near.add(e.a); } }
+  const need = events(k).filter((e) => e.es && !e.dup && !e.x && (!e.p || !e.o) && !(e.eq && NOW - e.eq < 6 * H) && Date.parse(e.t) < NOW - 4 * H && (near.has(e.h) || near.has(e.a) || etDate(e.t) >= addDays(today, -3)))
+    .sort((x, y) => (x.t < y.t ? 1 : -1)).slice(0, 250);
+  let i = 0, got = 0, bad = 0;
+  await Promise.all([1, 2, 3, 4].map(async () => {
+    while (i < need.length && bad < 8) {
+      const e = need[i++]; e.eq = NOW;
+      try {
+        const r = await fetch(`${process.env.ESPN_BASE || 'https://site.api.espn.com'}/apis/site/v2/sports/football/${ESPN[k]}/summary?event=${encodeURIComponent(e.es)}`, { signal: AbortSignal.timeout(20000) });
+        if (!r.ok) throw new Error(r.status);
+        const b = espnBox(await r.json());
+        if (!b) { bad++; continue; }
+        if (!e.p) { e.p = b.p; e.fe = 1; }
+        e.o ||= b.o; got++; touched.add(k); await sleep(120);
+      } catch (err) { bad++; }
+    }
+  }));
+  console.log(`${SPORTS[k].name}: ${got} of ${need.length} games filled from ESPN, ${bad} failed`);
 }
 
 const boards = {};
@@ -208,6 +240,7 @@ function buildBoards(active) {
       if (be.k !== k) continue;
       const e = ix.byId.get(key.slice(k.length + 1));
       if (!e) continue;
+      be.h = e.h; be.a = e.a; be.hb ||= ix.abbr[e.h]; be.ab ||= ix.abbr[e.a];
       if (e.x && !e.p) { be.st = 'x'; continue; }
       const mine = boards[d].props.filter((p) => p.e === key);
       if (e.p) {
@@ -262,6 +295,7 @@ async function main() {
     for (const [k, s] of Object.entries(SPORTS)) await attempt(s.name + ' schedule', () => refreshSchedule(k, s));
     active = Object.keys(SPORTS).filter((k) => events(k).some((e) => Math.abs(Date.parse(e.t) - NOW) < 4.5 * 24 * H));
     for (const k of active) { await attempt(SPORTS[k].name + ' odds', () => refreshOdds(k, SPORTS[k])); if (fresh[k]?.size) await attempt(SPORTS[k].name + ' injuries', () => refreshInjuries(k)); }
+    for (const k of active) if (ESPN[k]) await attempt(SPORTS[k].name + ' box scores', () => espnFill(k));
     // Keep enough requests for the rest of the day's odds, spend what is left on box scores.
     const hoursLeft = 24 - (NOW % (24 * H)) / H;
     const budget = Math.min(450, Math.max(0, remaining - Math.ceil(hoursLeft * 14) - 10));
@@ -281,6 +315,7 @@ async function main() {
   save(f('report.json'), report);
   for (const k of touched) save(f('db', k + '.json.gz'), loadDb(k));
   save(f('injuries.json'), injuries);
+  state.quota = { day: utcDay, left: remaining };
   save(f('state.json'), state);
   const have = fs.existsSync(f('boards')) ? fs.readdirSync(f('boards')).map((x) => x.slice(0, 10)).sort() : [];
   for (const d of have) if (d < addDays(today, -KEEP_DAYS)) fs.rmSync(f('boards', d + '.json'));

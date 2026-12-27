@@ -6,7 +6,8 @@ export const DEFAULTS = { minOdds: -200, maxOdds: 400, bankroll: 1000, unitPct: 
 export function view(p, c = {}) {
   c = { ...DEFAULTS, ...c };
   const has = (s) => Object.values(p.bk).some((x) => x[s] != null);
-  const side = p.fe || p.alt ? 0 : p.q != null && p.f != null ? (p.q >= p.f ? 0 : 1) : p.sn && p.sn[1] > p.sn[0] && has(1) ? 1 : has(0) ? 0 : 1;
+  const side = p.fe || p.alt || (p.f != null && p.f < 0.2) ? 0 : // nobody bets "no first TD" at -10000
+     p.q != null && p.f != null ? (p.q >= p.f ? 0 : 1) : p.sn && p.sn[1] > p.sn[0] && has(1) ? 1 : has(0) ? 0 : 1;
   const flip = (x) => (x == null ? null : side ? 1 - x : x), prob = flip(p.q), fair = flip(p.f);
   let best = null, book = null;
   for (const b of c.books) { const x = p.bk[b]?.[side]; if (x != null && (best == null || dec(x) > dec(best))) { best = x; book = b; } }
