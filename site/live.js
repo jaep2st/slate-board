@@ -35,6 +35,16 @@ export function scoreEffect(kind, lead, left) {
   const [i, j, g] = spot([...LEFT].reverse(), left), up = [...rows].reverse(); return up[i] * (1 - g) + up[j] * g;
 }
 
+// Touchdowns: share still to come by share of the clock left (more come late in each half), from 1,129 scores in 230 games.
+const TDS = [[0, 0], [0.0625, 0.08], [0.125, 0.15], [0.25, 0.275], [0.375, 0.4], [0.5, 0.515], [0.625, 0.665], [0.75, 0.785], [0.875, 0.895], [1, 1]];
+/** Touchdowns still expected. Pass catchers score more when behind and less when ahead, runners less when behind. Touches count a little. */
+export function tdLeft(mu, left, { role, lead = 0, touches, usual } = {}) {
+  const [i, j, f] = spot(TDS.map((x) => x[0]), left), x = Math.max(-1, Math.min(1, lead / 14)), t = Math.min(1, (1 - left) / 0.5);
+  const effect = role === 'catch' ? Math.exp(-0.4 * x * t) : role === 'run' ? Math.exp(0.4 * Math.min(0, x) * t) : 1;
+  const busy = usual > 0 && touches != null ? (4 * usual + touches) / (4 * usual + usual * (1 - left)) : 1;
+  return mu * (TDS[i][1] * (1 - f) + TDS[j][1] * f) * effect * busy;
+}
+
 const sum = (...k) => (s) => k.reduce((a, x) => a + (s[x] || 0), 0);
 /** Markets the Live tab can follow. fit = which tested model prices it; none means tracking only. */
 export const LIVE = {
@@ -49,7 +59,6 @@ export const LIVE = {
 /** Chance the rest of the game adds more than `need`, from the pregame expectation, what has happened, and the score. */
 function restOver(fit, mu, now, left, need, effect = 1) {
   if (need < 0) return 1; if (left <= 0) return 0;
-  if (fit === 'td') return countOver(mu * left, mu * left * 1.02, need);
   const [w, a, b, g] = FIT[fit], pace = (w * mu + now) / (w * mu + mu * (1 - left)), m = Math.max(0.02, mu * left * pace * g * effect);
   return (/yd$/.test(fit) ? yardsOver : countOver)(m, a * m + b * m * m, need);
 }
@@ -60,9 +69,10 @@ export function meanFrom(fit, line, p) {
   return (lo + hi) / 2;
 }
 /** Over/under/push chances for a line right now. */
-export function chance({ sport, market, mu, now, left, line, lead = 0, starter = true }) {
+export function chance({ sport, market, mu, now, left, line, lead = 0, starter = true, role, touches, usual }) {
   const [, fit, group] = LIVE[sport].m[market] || [];
   if (!fit || !(mu > 0)) return null;
+  if (fit === 'td') { const m = tdLeft(mu, left, { role, lead, touches, usual }), over = left <= 0 ? +(now > line) : countOver(m, m * 1.02, line - now); return { over, under: 1 - over, push: 0 }; }
   const effect = scoreEffect(sport === 'basketball_nba' ? (starter ? 'starter' : 'bench') : group, lead, left);
   const over = restOver(fit, mu, now, left, line - now, effect);
   const push = Number.isInteger(line) && !/yd$/.test(fit) ? Math.max(0, restOver(fit, mu, now, left, line - now - 1, effect) - over) : 0;

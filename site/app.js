@@ -250,7 +250,13 @@ function nowFor(p, line = p.l) {
   const who = box && (box.players.get(plain(p.p)) || [...box.players.values()].find((x) => p.pid === 'espn:' + x.id)), gm = box?.game && box.game.left <= g.left ? box.game : g;
   const cur = who ? val(who.s) : 0, home = who ? who.home : p.hm, lead = home == null ? 0 : (home ? 1 : -1) * (gm.home.s - gm.away.s), base = p.lv ? null : p.q ?? p.f, td = fit === 'td';
   const mu = base == null || !fit ? null : td ? (p.l === 0.5 ? -Math.log(1 - Math.min(0.95, base)) : null) : meanFrom(fit, p.l, Math.min(0.97, Math.max(0.03, base)));
-  const c = mu ? chance({ sport: p.k, market: p.m, mu, now: cur, left: gm.left, line, lead, starter: who ? who.starter : p.lu?.[0] !== 'bench' }) : null;
+  let tdx = {};
+  if (td && mu) { // role and usual touches, from the player's other props
+    const av = (m) => LB().props.find((x) => x.e === p.e && x.p === p.p && x.m === m)?.av, car = av('player_rush_attempts'), rec = av('player_receptions'), s = who?.s || {}, C1 = car ?? s.car ?? 0, R1 = rec ?? s.rec ?? 0;
+    tdx = { role: s.att > 5 || av('player_pass_yds') != null ? 'qb' : C1 || R1 ? (C1 >= R1 ? 'run' : 'catch') : null, usual: car != null || rec != null ? (car || 0) + (rec || 0) : null, touches: who ? (car != null ? s.car || 0 : 0) + (rec != null ? s.rec || 0 : 0) : null };
+    if (tdx.role === 'qb') tdx.usual = null;
+  }
+  const c = mu ? chance({ ...tdx, sport: p.k, market: p.m, mu, now: cur, left: gm.left, line, lead, starter: who ? who.starter : p.lu?.[0] !== 'bench' }) : null;
   return { g: gm, who, cur, c, td, warn: warnings(p.k, gm, who), ready: !!box };
 }
 const clock = (g) => (g.state === 'post' ? 'Final' : g.state === 'pre' ? 'Not started' : g.detail), score = (g) => `${g.away.a} ${g.away.s}, ${g.home.a} ${g.home.s}`;
@@ -333,7 +339,7 @@ function drawLiveRows() {
       html = td ? group('Most likely to score', by(() => true, -1)) : group('Leaning over', by((o) => o >= 0.6, -1)) + group('Toss-ups', near(open.filter(([, n]) => n.c.over > 0.4 && n.c.over < 0.6))) + group('Leaning under', by((o) => o <= 0.4, 1));
       html += group('Tracking only', live.filter(([p, n]) => !n.c && n.cur <= p.l).sort((x, y) => y[1].cur / y[0].l - x[1].cur / x[0].l)) + group('Already hit', live.filter(([p, n]) => n.cur > p.l));
     }
-    box.innerHTML = html ? `<p class="dim sm">${LV.cat === 'Touchdowns' ? 'Touchdown chances are rough estimates.' : LV.cat ? 'The chance is for the over at the pregame line.' : 'Closest calls in each category.'}</p>${html}` : empty(loading ? 'Loading' : g?.state === 'in' ? 'Nothing left in play here' : g?.state === 'post' ? 'Game over' : 'Not started yet', g?.state === 'pre' || !g ? 'Players and pregame lines are under each team.' : 'See every player under each team.');
+    box.innerHTML = html ? `<p class="dim sm">${LV.cat === 'Touchdowns' ? 'Tested on 230 games this season. These do not know where the ball is right now.' : LV.cat ? 'The chance is for the over at the pregame line.' : 'Closest calls in each category.'}</p>${html}` : empty(loading ? 'Loading' : g?.state === 'in' ? 'Nothing left in play here' : g?.state === 'post' ? 'Game over' : 'Not started yet', g?.state === 'pre' || !g ? 'Players and pregame lines are under each team.' : 'See every player under each team.');
     return;
   }
   const by = new Map();
@@ -381,7 +387,7 @@ function showCheck() {
   if (n.cur > line) return box('', side ? 'Already lost' : 'Already hit', `${esc(p.p)} is past ${line}.`);
   if (!n.c) return box('', 'Tracking only', LIVE[p.k].m[p.m][1] ? 'There was no pregame price to work from, so there is no price check.' : 'The live math has not been tested on this stat, so there is no price check.');
   if (n.who?.gone || n.who?.hurt) return box('no', 'Pass', 'Check the player is still in the game. The estimate assumes a normal role.');
-  const win = side ? n.c.under : n.c.over, rough = n.td ? ' Touchdown estimates are rough and were not tested.' : '';
+  const win = side ? n.c.under : n.c.over, rough = n.td ? ' This does not know where the ball is, so it runs low when his team is near the goal line.' : '';
   if (!okOdds) { const t = price(win, n.c.push, -110).need; return box('', `${pct(win)} chance`, (t == null || t > 3000 ? 'Not worth taking at any likely odds.' : `Good at ${am(t)} or better. Enter your odds to check.`) + rough); }
   const r = price(win, n.c.push, odds), book = 1 / dec(odds);
   if (win - book > 0.15) return box('wa', 'Too good, check first', `We say ${pct(win)}, the odds say ${pct(book)}. A gap this big usually means the book knows something, like an injury, or our score is behind.`);
