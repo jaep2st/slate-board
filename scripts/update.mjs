@@ -273,7 +273,6 @@ function describe(row, k, e, ix) {
   for (const g of log) { if (g.t >= e.t) continue; const v = statValue(spec, g.s, ix.known); if (v != null) games.push({ ...g, v }); }
   games.sort((x, y) => (x.t < y.t ? 1 : -1));
   const vals = games.map((g) => g.v), scaled = k.startsWith('basketball') && !spec.count && !spec.play ? toMinutes(games) : null, m = hitModel(vals, row.line, row.fair?.p, scaled);
-  const lean = tuneFor(k, row.mk, row.fe || row.alt), q = m?.adj == null ? null : row.fair.p + lean * (m.adj - row.fair.p);
   const role = roleOf(k, e, row.pid, row.player), mins = games.map((g) => g.s.minutes).filter((x) => x > 0), mean5 = (a) => a.reduce((x, y) => x + y, 0) / a.length;
   const team = games.find((g) => g.team === e.h || g.team === e.a)?.team ?? null;
   const home = team == null ? null : team === e.h, opp = team == null ? null : home ? e.a : e.h;
@@ -287,6 +286,8 @@ function describe(row, k, e, ix) {
     return [x.nm, w.filter((g) => g.v > row.line).length, w.filter((g) => g.v !== row.line).length, w.length ? r3(mean5(w.map((g) => g.v))) : null, y.length ? r3(mean5(y.map((g) => g.v))) : null];
   }) : [];
   const l10 = vals.slice(0, 10), mean = l10.reduce((a, b) => a + b, 0) / (l10.length || 1);
+  // With a main teammate out, past games describe a different role, so only half the edge counts.
+  const lean = tuneFor(k, row.mk, row.fe || row.alt) * (gone.length ? 0.5 : 1), q = m?.adj == null ? null : row.fair.p + lean * (m.adj - row.fair.p);
   return {
     i: `${k}:${e.id}:${row.pk}:${row.mk}${row.alt ? '~' + row.line : ''}`, ...(row.fe ? { fe: 1 } : {}), ...(row.alt ? { alt: 1 } : {}), ...(row.lv ? { lv: 1 } : {}), ...(row.np ? { np: 1 } : {}), k, e: `${k}:${e.id}`, p: row.player, pid: row.pid, tm: team, m: row.mk, l: row.line,
     f: r3(row.fair?.p), nb: row.fair?.n || 0, bk: row.bk, ol: row.others,

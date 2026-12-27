@@ -29,6 +29,7 @@ export function pickBest(views, c = {}, by = 'value', loose = false) {
   const ok = views.filter((v) => v.best != null && v.p.tm && !v.p.fe && !v.p.alt && v.edge != null && v.edge >= 0.02 && v.ev >= 0.02 && v.p.n >= 8 && v.p.nb >= 3
     && v.p.inj == null && dec(v.best) >= dec(c.minOdds) && dec(v.best) <= dec(c.maxOdds)
     && v.priceEv < 0.15 // far better than every other book is usually a stale or wrong line
+    && !(v.side && v.p.to && v.p.k.startsWith('basketball')) // teammates get more shots and minutes when a main player sits, so no unders
     && (loose ? v.priceEv <= 0 : v.priceEv > 0));
   ok.sort((a, b) => (by === 'likely' ? b.prob - a.prob : b.kelly - a.kelly));
   const players = new Set(), games = {}, out = [];
@@ -43,7 +44,7 @@ export function pickBest(views, c = {}, by = 'value', loose = false) {
 /** Longshots at +200 or longer: hit at least twice this season, and priced better than the estimate. */
 export function pickLong(views) {
   const ok = views.filter((v) => v.best != null && v.p.tm && dec(v.best) >= 3 && v.p.inj == null && v.p.n >= 5 && v.season[0] >= 2
-    && Object.values(v.p.bk).filter((x) => x[v.side] != null).length >= 2 && v.edge > 0 && v.ev > 0 && v.priceEv < 0.25).sort((a, b) => b.ev - a.ev);
+    && Object.values(v.p.bk).filter((x) => x[v.side] != null).length >= 2 && v.edge > 0 && v.ev > 0 && v.priceEv < 0.25 && !(v.side && v.p.to && v.p.k.startsWith('basketball'))).sort((a, b) => b.ev - a.ev);
   const players = new Set(), games = {}, out = [];
   for (const v of ok) {
     const who = v.p.e + v.p.p;
