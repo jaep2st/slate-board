@@ -1,0 +1,276 @@
+// Runs on a schedule in GitHub Actions. No AI involved, no dependencies to install.
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { SPORTS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS } from './config.mjs';
+import { etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, norm, decimal, r3 } from './lib.mjs';
+
+const KEY = (process.env.PROPLINE_API_KEY || '').trim();
+const BASE = process.env.PROPLINE_BASE || 'https://api.prop-line.com/v1';
+const DATA = process.env.DATA_DIR || 'data';
+const NOW = process.env.FAKE_NOW ? Date.parse(process.env.FAKE_NOW) : Date.now();
+const H = 36e5, iso = (t) => new Date(t).toISOString();
+const f = (...p) => path.join(DATA, ...p);
+const readJson = (p, d) => { try { const b = fs.readFileSync(p); return JSON.parse(p.endsWith('.gz') ? zlib.gunzipSync(b) : b); } catch { return d; } };
+const save = (p, o) => { fs.mkdirSync(path.dirname(p), { recursive: true }); const s = JSON.stringify(o); fs.writeFileSync(p, p.endsWith('.gz') ? zlib.gzipSync(s) : s); };
+
+const state = readJson(f('state.json'), { ids: {}, season: {}, odds: {}, inj: {} });
+const notes = [];
+let used = 0, remaining = 1000, stop = null, nextSlot = 0;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function api(p, params = {}) {
+  if (stop) throw new Error(stop);
+  const u = new URL(BASE + p);
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  for (let a = 0; ; a++) {
+    const wait = Math.max(0, nextSlot - Date.now()); // stay under 5 requests a second
+    nextSlot = Math.max(Date.now(), nextSlot) + (process.env.FAST ? 0 : 230);
+    if (wait) await sleep(wait);
+    let r;
+    try { r = await fetch(u, { headers: { 'X-API-Key': KEY }, signal: AbortSignal.timeout(60000) }); used++; }
+    catch (e) { if (a < 2) { await sleep(1500); continue; } throw new Error('PropLine could not be reached'); }
+    const left = r.headers.get('X-Daily-Remaining');
+    if (left != null && left !== '') remaining = +left; else remaining--;
+    if (r.ok) return r.json();
+    if (r.status === 401) { stop = 'PropLine rejected the API key. Check the PROPLINE_API_KEY secret.'; throw new Error(stop); }
+    if (r.status === 429) {
+      const ra = +r.headers.get('Retry-After') || 1;
+      if (ra > 30) { stop = 'Daily PropLine request limit reached. It resets at 7pm ET (8pm in summer).'; remaining = 0; throw new Error(stop); }
+      if (a < 4) { await sleep(ra * 1000 + 300); continue; }
+    }
+    if (r.status >= 500 && a < 2) { await sleep(2000); continue; }
+    throw Object.assign(new Error(`PropLine error ${r.status}`), { status: r.status });
+  }
+}
+const list = (x) => (Array.isArray(x) ? x : x?.events || x?.data || []);
+
+const today = etDate(NOW);
+const seasonStart = (s) => { const y = +today.slice(0, 4), d = `${y}-${s.start}`; return d <= today ? d : `${y - 1}-${s.start}`; };
+const db = {}, loadDb = (k) => (db[k] ||= readJson(f('db', k + '.json.gz'), { ev: {} }));
+const events = (k) => Object.values(loadDb(k).ev);
+const touched = new Set();
+
+async function refreshSchedule(k, s) {
+  const d = loadDb(k), first = NOW - (state.season[k] || 0) > 22 * H;
+  if (!first && NOW - (state.ids[k] || 0) < 5.5 * H) return;
+  const rows = list(await api(`/sports/${k}/ids`, first ? { from: seasonStart(s), to: addDays(today, 3) } : {}));
+  const start = seasonStart(s), gameKey = (h, a, t) => `${h}|${a}|${etDate(t)}`;
+  const have = new Map(Object.values(d.ev).map((e) => [gameKey(e.h, e.a, e.t), e]));
+  for (const r of rows) {
+    if (!r.commence_time || !r.home_team || !r.away_team || etDate(r.commence_time) < start) continue;
+    if (Date.parse(r.commence_time) > NOW + 4 * 24 * H) continue;
+    const id = String(r.id);
+    if (d.ev[id]) { Object.assign(d.ev[id], { t: iso(Date.parse(r.commence_time)), h: r.home_team, a: r.away_team }); continue; }
+    const k2 = gameKey(r.home_team, r.away_team, r.commence_time), twin = have.get(k2);
+    const both = twin && Math.abs(Date.parse(twin.t) - Date.parse(r.commence_time)) < 1.5 * H; // doubleheaders are not twins
+    if (both) continue;
+    have.set(k2, (d.ev[id] = { id, t: iso(Date.parse(r.commence_time)), h: r.home_team, a: r.away_team }));
+  }
+  state.ids[k] = NOW; if (first) state.season[k] = NOW;
+  touched.add(k);
+}
+
+const fresh = {}; // sport -> Map(event id -> rows)
+async function refreshOdds(k, s) {
+  const up = events(k).filter((e) => { const t = Date.parse(e.t); return t > NOW && etDate(t) <= addDays(today, 1); });
+  if (!up.length) return;
+  const soon = Math.min(...up.map((e) => Date.parse(e.t))) - NOW, age = NOW - (state.odds[k] || 0);
+  const every = soon < 3 * H ? 0.4 * H : soon < 14 * H ? 0.9 * H : 4 * H;
+  if (age < every) return;
+  const params = { markets: Object.keys(s.markets).join(','), bookmakers: Object.keys(BOOKS).join(',') };
+  let rows;
+  try { rows = list(await api(`/sports/${k}/odds`, params)); }
+  catch (e) { if (e.status === 400 || e.status === 422) rows = list(await api(`/sports/${k}/odds`, { markets: params.markets })); else throw e; }
+  fresh[k] = new Map();
+  const d = loadDb(k);
+  for (const ev of rows) {
+    const t = Date.parse(ev.commence_time);
+    if (!(t > NOW) || etDate(t) > addDays(today, 1)) continue; // never take in-play prices
+    const id = String(ev.id);
+    d.ev[id] ||= { id, t: iso(t), h: ev.home_team, a: ev.away_team };
+    d.ev[id].t = iso(t);
+    const r = readEvent(ev, s, NOW);
+    if (r.length) fresh[k].set(id, r);
+  }
+  state.odds[k] = NOW; touched.add(k);
+}
+
+const injuries = readJson(f('injuries.json'), {});
+const HAS_INJ = /^(football|basketball_(nba|wnba)|hockey|baseball)/;
+async function refreshInjuries(k) {
+  if (!HAS_INJ.test(k) || NOW - (state.inj[k] || 0) < 1.8 * H) return;
+  const r = await api(`/sports/${k}/injuries`);
+  injuries[k] = {};
+  for (const p of r.players || []) {
+    const v = [p.official_status || p.status, p.injury_type || p.body_part || ''];
+    if (p.player_id) injuries[k][p.player_id] = v;
+    injuries[k][norm(p.player_name) + '|' + norm(p.team)] = v;
+  }
+  state.inj[k] = NOW;
+}
+
+const statKeys = (s) => { const x = new Set(['minutes']); for (const m of Object.values(s.markets)) { m.stats.forEach((q) => x.add(q.replace('-', ''))); if (typeof m.need === 'string') x.add(m.need); } return x; };
+async function fetchBox(k, e, keep) {
+  let r;
+  try { r = await api(`/sports/${k}/events/${e.id}/stats`); }
+  catch (err) { if (err.status === 404) r = { stats: [] }; else throw err; }
+  const age = NOW - Date.parse(e.t), st = String(r.status || '');
+  touched.add(k);
+  e.q = NOW; // last tried
+  if (/postponed|cancel|expired/.test(st)) { e.x = 1; return; }
+  if (/in_progress|live|upcoming/.test(st) && age < 24 * H) return;
+  const by = new Map(), h = norm(e.h), a = norm(e.a);
+  for (const x of r.stats || []) {
+    const n = norm(x.player_name);
+    if (!n || n === h || n === a || !keep.has(x.stat_type)) continue;
+    const id = (x.player_id || n) + '|' + (x.team_abbr || '');
+    if (!by.has(id)) by.set(id, [x.player_id || null, x.player_name, x.team_abbr || null, {}]);
+    by.get(id)[3][x.stat_type] = x.stat_value;
+  }
+  if (by.size) { e.p = [...by.values()]; delete e.q; delete e.n; }
+  else if ((e.n = (e.n || 0) + 1) >= 4 || age > 5 * 24 * H) e.x = 1; // nothing on file, stop asking
+}
+
+/** Finished games we have no box score for: board games first, then recent games of teams playing next. */
+function boxQueue(active) {
+  const q = [];
+  for (const k of active) {
+    const s = SPORTS[k], ev = events(k);
+    const playing = new Set();
+    for (const e of ev) { const d = etDate(e.t); if (d >= today && d <= addDays(today, 1)) { playing.add(e.h); playing.add(e.a); } }
+    const seen = {};
+    for (const e of ev.filter((e) => Date.parse(e.t) < NOW - 2.3 * H).sort((x, y) => (x.t < y.t ? 1 : -1))) {
+      let depth = 99;
+      for (const t of [e.h, e.a]) { seen[t] = (seen[t] || 0) + 1; if (playing.has(t)) depth = Math.min(depth, seen[t]); }
+      if (e.p || e.x || (e.q && NOW - e.q < 0.9 * H)) continue;
+      const grade = etDate(e.t) >= addDays(today, -3) && boards[etDate(e.t)]?.ev?.[k + ':' + e.id];
+      q.push({ k, e, pr: grade ? -1 : (depth <= 10 ? 0 : depth < 99 ? 20 : 40) + s.rank * 3 + Math.min(depth, 40) / 10 });
+    }
+  }
+  return q.sort((x, y) => x.pr - y.pr);
+}
+
+const boards = {};
+const loadBoard = (d) => (boards[d] ||= readJson(f('boards', d + '.json'), { date: d, ev: {}, props: [] }));
+
+function describe(row, k, e, ix) {
+  const s = SPORTS[k], spec = s.markets[row.mk], log = findLog(ix, row.pid, row.player, e) || [];
+  const games = [];
+  for (const g of log) { if (g.t >= e.t) continue; const v = statValue(spec, g.s, ix.known); if (v != null) games.push({ ...g, v }); }
+  games.sort((x, y) => (x.t < y.t ? 1 : -1));
+  const vals = games.map((g) => g.v), m = hitModel(vals, row.line, row.fair?.p);
+  const team = games.find((g) => g.team === e.h || g.team === e.a)?.team ?? null;
+  const home = team == null ? null : team === e.h, opp = team == null ? null : home ? e.a : e.h;
+  const rk = opp && ix.ranks[row.mk]?.by[opp];
+  const split = (h) => { const x = games.filter((g) => g.home === h && g.v !== row.line); return [x.filter((g) => g.v > row.line).length, x.length]; };
+  const inj = injuries[k]?.[row.pid] || injuries[k]?.[norm(row.player) + '|' + norm(team)];
+  const l10 = vals.slice(0, 10), mean = l10.reduce((a, b) => a + b, 0) / (l10.length || 1);
+  return {
+    i: `${k}:${e.id}:${row.pk}:${row.mk}`, k, e: `${k}:${e.id}`, p: row.player, pid: row.pid, tm: team, m: row.mk, l: row.line,
+    f: r3(row.fair?.p), nb: row.fair?.n || 0, bk: row.bk, ol: row.others,
+    q: r3(m?.adj), n: vals.length, sn: m ? [m.over, m.under, m.push] : null, st: streak(vals, row.line),
+    sd: l10.length > 4 ? r3(Math.sqrt(l10.reduce((a, b) => a + (b - mean) ** 2, 0) / l10.length)) : null, av: l10.length ? r3(mean) : null,
+    g: games.slice(0, 15).map((g) => [etDate(g.t).slice(5), g.opp, g.v, g.home == null ? null : g.home ? 1 : 0]),
+    sp: home == null ? null : { h: split(true), a: split(false) }, hm: home,
+    op: rk ? { r: rk[0], of: ix.ranks[row.mk].of, v: r3(rk[1]), avg: r3(ix.ranks[row.mk].avg) } : null,
+    inj: inj && !/^(available|active)$/i.test(inj[0]) ? inj : null, at: iso(state.odds[k]),
+  };
+}
+
+function buildBoards(active) {
+  const dates = new Set([-4, -3, -2, -1, 0, 1].map((n) => addDays(today, n)));
+  for (const d of dates) loadBoard(d);
+  for (const k of active) {
+    const ix = buildIndex(events(k), SPORTS[k]);
+    for (const [id, rows] of fresh[k] || []) {
+      const e = ix.byId.get(id) || loadDb(k).ev[id], date = etDate(e.t), key = `${k}:${id}`;
+      for (const d of dates) if (d !== date && boards[d].ev[key]) { delete boards[d].ev[key]; boards[d].props = boards[d].props.filter((p) => p.e !== key); } // game moved
+      const b = loadBoard(date), now = rows.map((r) => describe(r, k, e, ix)), ids = new Set(now.map((p) => p.i));
+      const old = b.props.filter((p) => p.e === key && !ids.has(p.i)).map((p) => ({ ...p, off: 1 })); // line taken down
+      b.ev[key] = { k, h: e.h, a: e.a, t: e.t };
+      b.props = b.props.filter((p) => p.e !== key).concat(now, old);
+    }
+    // Refresh history on props that are waiting for tip, and grade finished ones.
+    for (const d of dates) for (const [key, be] of Object.entries(boards[d].ev)) {
+      if (be.k !== k) continue;
+      const e = ix.byId.get(key.slice(k.length + 1));
+      if (!e) continue;
+      if (e.x && !e.p) { be.st = 'x'; continue; }
+      const mine = boards[d].props.filter((p) => p.e === key);
+      if (e.p) {
+        if (be.st === 'f') continue;
+        be.st = 'f';
+        for (const p of mine) {
+          const g = (findLog(ix, p.pid, p.p, { h: be.h, a: be.a }) || []).find((x) => x.id === e.id);
+          const v = g ? statValue(SPORTS[k].markets[p.m], g.s, ix.known) : null;
+          p.res = v == null ? 'dnp' : v;
+        }
+      } else if (!fresh[k]?.has(e.id) && Date.parse(e.t) > NOW && mine.length) {
+        boards[d].props = boards[d].props.filter((p) => p.e !== key).concat(mine.map((p) => ({ ...p, ...describe({ pk: p.i.split(':').slice(2, -1).join(':'), player: p.p, pid: p.pid, mk: p.m, line: p.l, bk: p.bk, others: p.ol, fair: p.f == null ? null : { p: p.f, n: p.nb } }, k, e, ix), at: p.at, i: p.i })));
+      }
+    }
+  }
+  return dates;
+}
+
+/** How the edges have done, by size. Uses the last price seen before the game. */
+function gradeDay(b) {
+  const out = { edge: {}, sport: {}, both: [0, 0, 0, 0] };
+  const add = (o, k, win, fair, profit) => { const x = (o[k] ||= [0, 0, 0, 0]); x[0]++; x[1] += win; x[2] += fair; x[3] += profit; };
+  for (const p of b.props) {
+    if (typeof p.res !== 'number' || p.q == null || p.f == null || p.res === p.l || p.off) continue;
+    const over = p.q >= p.f, edge = Math.abs(p.q - p.f), fair = over ? p.f : 1 - p.f;
+    const best = Math.max(...DEFAULT_BOOKS.map((x) => p.bk[x]?.[over ? 0 : 1]).filter((x) => x != null).map(decimal), 0);
+    if (!best) continue;
+    const win = p.res > p.l === over ? 1 : 0, profit = win ? best - 1 : -1;
+    const bucket = edge < 0.03 ? '0-3' : edge < 0.05 ? '3-5' : edge < 0.08 ? '5-8' : '8+';
+    add(out.edge, bucket, win, fair, profit);
+    if (edge >= 0.03) add(out.sport, SPORTS[p.k].name, win, fair, profit);
+    if (edge >= 0.03 && fair * best > 1) { out.both[0]++; out.both[1] += win; out.both[2] += fair; out.both[3] += profit; }
+  }
+  return out;
+}
+
+async function main() {
+  if (!KEY) notes.push('Waiting for the PROPLINE_API_KEY secret to be added in GitHub.');
+  const attempt = async (what, fn) => { try { await fn(); } catch (e) { const m = stop || `${what}: ${e.message}`; if (!notes.includes(m)) notes.push(m); console.error(what, e.message); } };
+  for (const d of [-4, -3, -2, -1, 0, 1]) loadBoard(addDays(today, d));
+  let active = [];
+  if (KEY) {
+    for (const [k, s] of Object.entries(SPORTS)) await attempt(s.name + ' schedule', () => refreshSchedule(k, s));
+    active = Object.keys(SPORTS).filter((k) => events(k).some((e) => Math.abs(Date.parse(e.t) - NOW) < 4.5 * 24 * H));
+    for (const k of active) { await attempt(SPORTS[k].name + ' odds', () => refreshOdds(k, SPORTS[k])); if (fresh[k]?.size) await attempt(SPORTS[k].name + ' injuries', () => refreshInjuries(k)); }
+    // Keep enough requests for the rest of the day's odds, spend what is left on box scores.
+    const hoursLeft = 24 - (NOW % (24 * H)) / H;
+    const budget = Math.min(450, Math.max(0, remaining - Math.ceil(hoursLeft * 14) - 10));
+    const q = boxQueue(active).slice(0, budget), keep = Object.fromEntries(active.map((k) => [k, statKeys(SPORTS[k])]));
+    let i = 0;
+    await Promise.all([1, 2, 3, 4].map(async () => { while (i < q.length && !stop) { const x = q[i++]; await attempt('Box scores', () => fetchBox(x.k, x.e, keep[x.k])); } }));
+  }
+  const dates = buildBoards(active);
+
+  const report = readJson(f('report.json'), {});
+  for (const d of dates) {
+    const b = boards[d];
+    if (!b.props.length) continue;
+    save(f('boards', d + '.json'), b);
+    if (d <= today) report[d] = gradeDay(b);
+  }
+  save(f('report.json'), report);
+  for (const k of touched) save(f('db', k + '.json.gz'), loadDb(k));
+  save(f('injuries.json'), injuries);
+  save(f('state.json'), state);
+  const have = fs.existsSync(f('boards')) ? fs.readdirSync(f('boards')).map((x) => x.slice(0, 10)).sort() : [];
+  for (const d of have) if (d < addDays(today, -KEEP_DAYS)) fs.rmSync(f('boards', d + '.json'));
+  const wait = active.length ? boxQueue(active).filter((x) => x.pr < 40).length : 0;
+  save(f('meta.json'), {
+    updated: iso(NOW), notes, remaining, backlog: wait, dates: have.filter((d) => d >= addDays(today, -KEEP_DAYS)),
+    books: Object.fromEntries(Object.entries(BOOKS).map(([k, b]) => [k, b.n])), defaultBooks: DEFAULT_BOOKS,
+    sports: Object.fromEntries(Object.entries(SPORTS).map(([k, s]) => [k, s.name])),
+    markets: Object.fromEntries(Object.entries(SPORTS).map(([k, s]) => [k, Object.fromEntries(Object.entries(s.markets).map(([m, x]) => [m, x.label]))])),
+  });
+  console.log(`Done. ${used} requests, ${remaining} left today, ${wait} box scores still to collect.`, notes);
+  if (stop && /key/.test(stop)) process.exitCode = 1;
+}
+await main();

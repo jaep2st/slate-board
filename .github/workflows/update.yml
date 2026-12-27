@@ -1,0 +1,51 @@
+name: Update board
+on:
+  schedule:
+    - cron: '11,41 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: update-board
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Get the published board
+        run: |
+          mkdir -p out
+          code=0; git ls-remote --exit-code --heads origin gh-pages > /dev/null || code=$?
+          if [ "$code" = 0 ]; then git fetch -q --depth 1 origin gh-pages && git archive FETCH_HEAD | tar x -C out
+          elif [ "$code" != 2 ]; then echo "Could not reach the saved data, trying again next run"; exit 1; fi
+      - name: Update
+        id: update
+        continue-on-error: true
+        env:
+          PROPLINE_API_KEY: ${{ secrets.PROPLINE_API_KEY }}
+          DATA_DIR: out/data
+        run: node scripts/update.mjs
+      - name: Publish
+        run: |
+          cp -r site/. out/
+          touch out/.nojekyll
+          cd out
+          git init -q -b gh-pages
+          git config user.name "props-board"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          git commit -qm "Board update"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages
+      - name: Keep the schedule switched on
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/update.yml/enable"
+      - name: Report a failed update
+        if: steps.update.outcome == 'failure'
+        run: exit 1

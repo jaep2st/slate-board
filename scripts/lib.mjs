@@ -1,0 +1,209 @@
+import { BOOKS, PRIOR_GAMES, HALF_LIFE } from './config.mjs';
+
+export const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/\(.*?\)/g, ' ').toLowerCase().replace(/[.'’`]/g, '').replace(/[^a-z0-9]+/g, ' ')
+  .replace(/\b(jr|sr|ii|iii|iv|v)\b\s*$/, '').trim().replace(/\s+/g, ' ');
+
+const etFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' });
+export const etDate = (t) => etFmt.format(new Date(t));
+export const addDays = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+
+export const implied = (a) => (a > 0 ? 100 / (a + 100) : -a / (-a + 100));
+export const decimal = (a) => (a > 0 ? 1 + a / 100 : 1 + 100 / -a);
+const okPrice = (a) => Number.isFinite(a) && Math.abs(a) >= 100;
+
+/** Remove the vig from one book's over/under pair. Null when the pair makes no sense. */
+export function devig(over, under) {
+  if (!okPrice(over) || !okPrice(under)) return null;
+  const o = implied(over), u = implied(under), sum = o + u;
+  if (sum < 0.97 || sum > 1.3) return null;
+  return o / sum;
+}
+
+/** Weighted no-vig chance of the over, across every book with both sides posted. */
+export function fairOver(prices) {
+  let sw = 0, s = 0, n = 0;
+  for (const [bk, [o, u]] of Object.entries(prices)) {
+    const p = devig(o, u);
+    if (p == null) continue;
+    const w = BOOKS[bk]?.w ?? 1;
+    s += p * w; sw += w; n++;
+  }
+  return n ? { p: s / sw, n } : null;
+}
+
+/** values = newest first. Pushes are left out. */
+export function hitModel(values, line, fair) {
+  let w = 0, w2 = 0, h = 0, over = 0, under = 0, push = 0;
+  values.forEach((v, i) => {
+    if (v === line) { push++; return; }
+    const k = 0.5 ** (i / HALF_LIFE);
+    w += k; w2 += k * k;
+    if (v > line) { h += k; over++; } else under++;
+  });
+  if (!w) return null;
+  const rate = h / w, neff = (w * w) / w2;
+  const adj = fair == null ? null : (neff * rate + PRIOR_GAMES * fair) / (neff + PRIOR_GAMES);
+  return { over, under, push, rate, neff, adj };
+}
+
+export function streak(values, line) {
+  let n = 0, dir = 0;
+  for (const v of values) {
+    const d = Math.sign(v - line);
+    if (!d) break;
+    if (!dir) dir = d; else if (d !== dir) break;
+    n++;
+  }
+  return n * dir; // +6 = over in six straight
+}
+
+/** Stat value for one box score line, or null when it does not apply. */
+export function statValue(spec, s, known) {
+  if (s.minutes === 0) return null;
+  if (spec.need) {
+    const k = spec.need === 1 ? spec.stats[0] : spec.need;
+    if (s[k] == null) return null;
+  }
+  let t = 0;
+  for (const raw of spec.stats) {
+    const neg = raw[0] === '-', k = neg ? raw.slice(1) : raw;
+    if (s[k] == null && !known.has(k)) return null; // feed has never carried this stat
+    t += (neg ? -1 : 1) * (s[k] ?? 0);
+  }
+  return t;
+}
+
+/** Read one outcome as {player, side, line}. Handles Over/Under, Yes/No, "3+" and name-only rows. */
+export function readOutcome(o, spec) {
+  const name = String(o.name || '').trim(), low = name.toLowerCase();
+  let side, line = o.point ?? null, player = o.description;
+  const plus = low.match(/^(\d+)\+/);
+  if (low === 'over' || low === 'yes') side = 0;
+  else if (low === 'under' || low === 'no') side = 1;
+  else if (plus) { side = 0; line = +plus[1] - 0.5; }
+  else { side = 0; player = name; }
+  if (line == null && spec.thr) line = spec.thr - 0.5;
+  if (!player || line == null || !okPrice(o.price)) return null;
+  return { player: String(player).replace(/\s*\([^)]*\)\s*$/, '').trim(), side, line: +line, pid: o.player_id || null };
+}
+
+/** Turn one event's odds into one row per player and market. */
+export function readEvent(ev, sport, now) {
+  const rows = new Map(), idByName = new Map();
+  const all = [];
+  for (const b of ev.bookmakers || []) {
+    if (!BOOKS[b.key]) continue;
+    for (const m of b.markets || []) {
+      const spec = sport.markets[m.key];
+      if (!spec || m.period || m.suspended_at) continue;
+      for (const o of m.outcomes || []) {
+        if (o.dfs_odds_type || (o.liquidity != null && o.liquidity < 25)) continue;
+        if (o.last_seen_at && now - Date.parse(o.last_seen_at) > 6 * 36e5) continue;
+        const r = readOutcome(o, spec);
+        if (!r) continue;
+        const nm = norm(r.player);
+        if (r.pid) idByName.set(nm, r.pid);
+        all.push({ ...r, nm, bk: b.key, price: o.price, mk: spec.as || m.key, main: (o.line_type || m.line_type || 'main') === 'main' });
+      }
+    }
+  }
+  for (const r of all) {
+    const pk = idByName.get(r.nm) || r.nm, key = pk + '|' + r.mk;
+    if (!rows.has(key)) rows.set(key, { pk, player: r.player, pid: idByName.get(r.nm) || null, mk: r.mk, lines: new Map() });
+    const L = rows.get(key).lines;
+    if (!L.has(r.line)) L.set(r.line, { bk: {}, main: new Set() });
+    const at = L.get(r.line);
+    const pair = (at.bk[r.bk] ||= [null, null]);
+    if (pair[r.side] == null || r.main) pair[r.side] = r.price;
+    if (r.main) at.main.add(r.bk);
+  }
+  const out = [];
+  for (const row of rows.values()) {
+    let best = null;
+    for (const [line, at] of row.lines) {
+      const f = fairOver(at.bk);
+      const score = [f ? 1 : 0, at.main.size, f ? f.n : 0, Object.keys(at.bk).length, -Math.abs((f ? f.p : 1) - 0.5)];
+      if (!best || cmp(score, best.score) > 0) best = { line, at, f, score };
+    }
+    const others = [];
+    for (const [line, at] of row.lines) if (line !== best.line)
+      for (const bk of at.main) if (at.bk[bk][0] != null && at.bk[bk][1] != null) others.push([bk, line, ...at.bk[bk]]);
+    out.push({ ...row, lines: undefined, line: best.line, bk: best.at.bk, fair: best.f, others });
+  }
+  return out;
+}
+const cmp = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; };
+
+/** Work out which box-score abbreviation belongs to which team by how often they appear together. */
+export function abbrTeams(events) {
+  const c = {};
+  const like = (ab, team) => { // letters of the abbreviation appear in order in the team name
+    let i = 0; const t = norm(team).replace(/ /g, '');
+    for (const ch of t) if (ch === ab.toLowerCase()[i]) i++;
+    return i === ab.length ? 0.5 : 0;
+  };
+  const abbrs = (e) => [...new Set(e.p.map((r) => r[2]).filter(Boolean))];
+  for (const e of events) for (const ab of abbrs(e)) for (const t of [e.h, e.a]) {
+    c[ab] ||= {}; c[ab][t] = (c[ab][t] || 0) + 1;
+  }
+  return (e) => {
+    const m = {};
+    for (const ab of abbrs(e)) {
+      const h = (c[ab]?.[e.h] || 0) + like(ab, e.h), a = (c[ab]?.[e.a] || 0) + like(ab, e.a);
+      m[ab] = h === a ? null : h > a;
+    }
+    const known = Object.entries(m).filter(([, v]) => v !== null);
+    if (known.length === 1) for (const k in m) if (m[k] === null) m[k] = !known[0][1];
+    return m; // abbr -> true when home
+  };
+}
+
+/** Player game logs and "allowed" averages from stored box scores. */
+export function buildIndex(events, sport) {
+  const done = events.filter((e) => e.p && e.p.length).sort((x, y) => (x.t < y.t ? 1 : -1));
+  const known = new Set();
+  for (const e of done) for (const r of e.p) for (const k in r[3]) known.add(k);
+  const side = abbrTeams(done), logs = new Map(), allowed = {};
+  const push = (k, g) => { if (!logs.has(k)) logs.set(k, []); logs.get(k).push(g); };
+  for (const e of done) {
+    const homeOf = side(e), sums = {};
+    for (const [pid, name, ab, s] of e.p) {
+      const home = ab ? homeOf[ab] ?? null : null;
+      const g = { id: e.id, t: e.t, home, team: home == null ? null : home ? e.h : e.a, opp: home == null ? null : home ? e.a : e.h, s };
+      if (pid) push(pid, g);
+      push('n:' + norm(name), g);
+      if (home == null) continue;
+      for (const [mk, spec] of Object.entries(sport.markets)) {
+        if (spec.as) continue;
+        const v = statValue(spec, s, known);
+        if (v != null) { (sums[mk] ||= {})[g.opp] = (sums[mk]?.[g.opp] || 0) + v; }
+      }
+    }
+    for (const mk in sums) for (const team in sums[mk]) {
+      const x = ((allowed[mk] ||= {})[team] ||= [0, 0]); x[0] += sums[mk][team]; x[1]++;
+    }
+  }
+  const ranks = {};
+  for (const mk in allowed) {
+    const list = Object.entries(allowed[mk]).filter(([, x]) => x[1] >= 4).map(([t, x]) => [t, x[0] / x[1]]).sort((a, b) => a[1] - b[1]);
+    if (list.length < 8) continue;
+    const avg = list.reduce((s, x) => s + x[1], 0) / list.length;
+    ranks[mk] = { avg, of: list.length, by: Object.fromEntries(list.map(([t, v], i) => [t, [i + 1, v]])) };
+  }
+  return { logs, ranks, known, byId: new Map(events.map((e) => [e.id, e])) };
+}
+
+/** Game log for a player, making sure a shared name belongs to one of today's two teams. */
+export function findLog(ix, pid, name, ev) {
+  if (pid && ix.logs.has(pid)) return ix.logs.get(pid);
+  const l = ix.logs.get('n:' + norm(name));
+  if (!l) return null;
+  const mine = l.filter((g) => g.team === ev.h || g.team === ev.a);
+  if (!mine.length) return l.every((g) => g.team == null) ? l : null;
+  if (new Set(mine.map((g) => g.team)).size > 1) return mine.filter((g) => g.team === mine[0].team);
+  // Same name on another team: a trade is fine, but two games on one day means two different people.
+  const days = new Set(mine.map((g) => g.t.slice(0, 10)));
+  return l.some((g) => g.team !== mine[0].team && days.has(g.t.slice(0, 10))) ? mine : l;
+}
+export const r3 = (x) => (x == null ? null : Math.round(x * 1e4) / 1e4);

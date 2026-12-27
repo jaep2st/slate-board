@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1d2523">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Slate">
+<link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.png"><link rel="manifest" href="manifest.json">
+<title>The Slate</title>
+<style>
+:root{--bg:#1d2523;--panel:#27312e;--raise:#323e3a;--line:#43514c;--ink:#f1f3ec;--dim:#a9b5ae;--chalk:#f4d675;--hit:#8fd3a5;--miss:#e8968a;--onchalk:#262010}
+*{box-sizing:border-box}
+html{background:var(--bg);-webkit-text-size-adjust:100%}
+body{margin:0;color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom));font-variant-numeric:tabular-nums}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--chalk);outline-offset:2px}
+main,header{max-width:680px;margin:0 auto;padding:0 16px}
+header{padding-top:18px}
+h1{font-size:28px;line-height:1.1;margin:0;letter-spacing:-.02em;font-weight:800}
+h2{font-size:20px;margin:24px 0 8px;letter-spacing:-.01em}
+.row{display:flex;gap:8px;align-items:center}.sp{justify-content:space-between}
+.dim{color:var(--dim)}.sm{font-size:14px}
+.dates{display:flex;align-items:center;gap:4px}
+.dates button{width:44px;height:44px;border-radius:22px;font-size:22px}.dates button:disabled{opacity:.25}
+.note{background:var(--raise);border-radius:10px;padding:10px 12px;margin:12px 0 0;font-size:14px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:12px 16px;margin:0 -16px;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;min-height:40px;padding:0 14px;border-radius:20px;background:var(--panel);color:var(--dim);white-space:nowrap}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:600}
+input[type=search],input[type=number],input[type=text],select,textarea{width:100%;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:8px 12px;font-size:16px}
+.card{background:var(--panel);border-radius:14px;margin:0 0 10px;overflow:hidden}
+.top{display:block;width:100%;text-align:left;padding:14px}
+.top .row{align-items:flex-start}
+.who{font-weight:700;font-size:18px;line-height:1.2}
+.pick{font-size:16px;margin-top:2px}.pick b{font-weight:700}
+.edge{margin-left:auto;text-align:right;flex:none}
+.edge strong{display:block;font-size:26px;line-height:1;color:var(--chalk);letter-spacing:-.02em}
+.edge.none strong{color:var(--dim);font-size:16px;line-height:1.6}
+.bars{display:flex;gap:4px;height:58px;position:relative;margin:12px 0 2px}
+.bars i{flex:1;align-self:flex-end;border-radius:3px 3px 0 0;min-height:3px;background:var(--miss);position:relative}
+.bars i.h{background:var(--hit)}.bars i.p{background:var(--dim)}
+.bars u{position:absolute;left:0;right:0;border-top:2px dashed var(--ink);opacity:.75}
+.vals{display:flex;gap:4px}.vals span{flex:1;text-align:center;font-size:12px;color:var(--dim)}
+.nums{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:12px}
+.nums div{font-size:13px;color:var(--dim)}.nums b{display:block;font-size:17px;color:var(--ink)}
+.why{font-size:14px;color:var(--dim);margin:10px 0 0}
+.tag{display:inline-block;font-size:13px;border-radius:6px;padding:1px 7px;background:var(--raise);margin:6px 6px 0 0}
+.tag.y{background:var(--chalk);color:var(--onchalk)}.tag.r{background:var(--miss);color:#33100b}.tag.g{background:var(--hit);color:#0e2b18}
+.more{border-top:1px solid var(--line);padding:12px 14px 14px}
+table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:7px 0;border-bottom:1px solid var(--line);text-align:right;font-weight:400}th{color:var(--dim);font-size:13px}td:first-child,th:first-child{text-align:left}tr:last-child td{border:0}
+td.best{color:var(--chalk);font-weight:700}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:12px 0;font-size:15px}dt{color:var(--dim)}dd{margin:0;text-align:right}
+.btn{display:block;width:100%;min-height:48px;border-radius:12px;background:var(--chalk);color:var(--onchalk);font-weight:700;margin-top:10px}
+.btn.alt{background:var(--raise);color:var(--ink);font-weight:600}
+nav{position:fixed;inset:auto 0 0;background:var(--panel);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;max-width:170px;min-height:60px;color:var(--dim);font-size:15px}
+nav button[aria-current=page]{color:var(--chalk);font-weight:700}
+.field{margin:14px 0}.field label,.field legend{display:block;margin-bottom:6px;padding:0}.field .dim{display:block;margin-top:6px}
+fieldset{border:0;padding:0;margin:14px 0}
+.check{display:flex;gap:12px;align-items:center;min-height:44px}.check input{width:22px;height:22px;accent-color:var(--chalk);flex:none}
+.empty{padding:36px 8px;text-align:center;color:var(--dim)}.empty b{display:block;color:var(--ink);font-size:19px;margin-bottom:6px}
+.stat{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}.stat div{background:var(--panel);border-radius:12px;padding:12px;font-size:13px;color:var(--dim)}.stat b{display:block;font-size:22px;color:var(--ink)}
+#toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:15px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw}#toast.on{opacity:1}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="row sp"><h1 id="title">The Slate</h1><div class="dates" id="dates"></div></div><div class="dim sm" id="status">Loading…</div><div id="notes"></div></header>
+<main id="main"></main>
+<nav id="nav"></nav><div id="toast" role="status"></div>
+<script>
+const $=q=>document.querySelector(q),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
+const store={get(k,d){try{return JSON.parse(localStorage.getItem('slate.'+k))??d}catch{return d}},set(k,v){try{localStorage.setItem('slate.'+k,JSON.stringify(v));return true}catch{toast('This browser is blocking saved data');return false}}};
+const cfg={minEdge:3,minOdds:-200,maxOdds:1000,bankroll:1000,unitPct:1,kelly:25,cap:1,books:null,...store.get('cfg',{})};
+let bets=store.get('bets',[]),meta=null,tab='board',date=null,open=null,shown=40;
+const flt={sport:'all',view:'edge',game:'',q:'',sort:'edge'},boards={};
+let report={};
+const etNow=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'}).format(new Date(Date.now()-5*36e5)); // last night's slate stays up until 5am ET
+const dec=a=>a>0?1+a/100:1+100/-a,am=a=>a==null?'–':(a>0?'+':'')+a,pct=(x,d=0)=>x==null?'–':(x*100).toFixed(d)+'%',sg=(x,d=1)=>(x>0?'+':'')+(x*100).toFixed(d)+'%';
+const short=t=>String(t||'').split(' ').slice(-1)[0],lab=(k,m)=>meta.markets[k]?.[m]||m,cut=s=>s.length>16?s.slice(0,15)+'…':s;
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),2400)}
+async function get(p){const r=await fetch('data/'+p+'?v='+Math.floor(Date.now()/6e4));if(!r.ok)throw new Error(r.status);return r.json()}
+async function board(d,again){if(!again&&boards[d])return boards[d];try{boards[d]=await get('boards/'+d+'.json')}catch{boards[d]??={ev:{},props:[]}}return boards[d]}
+const myBooks=()=>cfg.books||meta.defaultBooks;
+
+/* Work out the better side, the best price at my books and the stake. */
+function view(p){
+  const over=p.q==null||p.f==null?null:p.q>=p.f;
+  let side=over==null?hitSide(p):over?0:1;
+  const prob=p.q==null?null:side?1-p.q:p.q,fair=p.f==null?null:side?1-p.f:p.f;
+  let best=null,book=null;for(const b of myBooks()){const x=p.bk[b]?.[side];if(x!=null&&(best==null||dec(x)>dec(best))){best=x;book=b}}
+  const vals=p.g.map(g=>g[2]),rate=n=>{const v=vals.slice(0,n).filter(x=>x!==p.l);return v.length?v.filter(x=>side?x<p.l:x>p.l).length/v.length:null};
+  const sn=p.sn?[p.sn[side],p.sn[0]+p.sn[1]]:[0,0],edge=prob==null||fair==null?null:prob-fair;
+  const ev=prob==null||best==null?null:prob*dec(best)-1,priceEv=fair==null||best==null?null:fair*dec(best)-1;
+  let units=0;if(ev>0&&edge>0){units=ev/(dec(best)-1)*(cfg.kelly/100)/(cfg.unitPct/100);units=Math.min(cfg.cap,Math.round(units*20)/20)}
+  return{p,side,prob,fair,best,book,edge,ev,priceEv,units,l5:rate(5),l10:rate(10),season:sn[1]?sn[0]/sn[1]:null,ns:sn[1],n:p.n,streak:side?-p.st:p.st,ci:sn[1]?wilson(sn[0],sn[1]):null}}
+const hitSide=p=>{const has=s=>Object.values(p.bk).some(x=>x[s]!=null);return p.sn&&p.sn[1]>p.sn[0]&&has(1)?1:has(0)?0:1};
+function wilson(h,n){const z=1.645,p=h/n,d=1+z*z/n,c=(p+z*z/2/n)/d,m=z*Math.sqrt(p*(1-p)/n+z*z/4/n/n)/d;return[Math.max(0,c-m),Math.min(1,c+m)]}
+const sideName=(s,m)=>/td|goal_scorer|player_goals/.test(m)?(s?'No':'Yes'):(s?'Under':'Over');
+const pickText=(m,k,s,l)=>`${sideName(s,m)} ${/td|goal_scorer|player_goals/.test(m)&&l===.5?'':l+' '}${lab(k,m)}`.replace('  ',' ');
+const phase=e=>e.st==='f'?'Final':e.st==='x'?'Not played':Date.parse(e.t)<=Date.now()?'Started':new Date(e.t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+const result=(res,l,s)=>res==null?null:res==='dnp'?'dnp':res===l?'push':(res>l)===!s?'win':'loss';
+function why(v){const o=v.p.op,b=[];
+  if(v.edge!=null)b.push(v.edge>0?`${sg(v.edge)} over the no-vig price`:'No edge on the no-vig price');
+  if(o){const rk=v.side?o.r:o.of-o.r+1;b.push(`opponent allows ${o.v>=o.avg?'more':'less'} than average (${v.side?`#${o.r} fewest`:`#${rk} most`})`)}
+  if(v.streak>=3)b.push(`${sideName(v.side,v.p.m).toLowerCase()} in ${v.streak} straight`);else if(v.streak<=-3)b.push(`missed ${-v.streak} straight`);
+  return b.length?b.join(', ')+'.':'Not enough data yet.'}
+const steady=p=>p.sd==null?null:p.sd<=Math.max(1,.3*p.av)?'Steady':p.sd<=Math.max(1.5,.55*p.av)?'Average':'Swingy';
+
+function bars(p,side){const g=p.g.slice(0,10).reverse();if(!g.length)return'<p class="why">No box scores collected for this player yet.</p>';
+  const mx=Math.max(p.l*1.25,...g.map(x=>x[2]))||1;
+  return`<div class="bars" role="img" aria-label="Last ${g.length} games, oldest first: ${g.map(x=>x[2]).join(', ')}">${g.map(x=>`<i class="${x[2]===p.l?'p':(x[2]>p.l)===!side?'h':''}" style="height:${Math.max(0,x[2]/mx*100)}%"></i>`).join('')}<u style="bottom:${p.l/mx*100}%"></u></div><div class="vals" aria-hidden="true">${g.map(x=>`<span>${x[2]}</span>`).join('')}</div>`}
+
+function card(v,b){const p=v.p,e=b.ev[p.e],r=result(p.res,p.l,v.side),on=open===p.i;
+  const tags=[];if(r)tags.push(`<span class="tag ${r==='win'?'g':r==='loss'?'r':''}">${{win:'Hit',loss:'Missed',push:'Push',dnp:'Did not play'}[r]}${typeof p.res==='number'?`, finished with ${p.res}`:''}</span>`);
+  if(p.inj&&!r)tags.push(`<span class="tag r">${esc(p.inj[0])}${p.inj[1]?', '+esc(p.inj[1]).toLowerCase():''}. Check status</span>`);
+  if(p.off&&!r)tags.push('<span class="tag r">Line taken down</span>');
+  if(v.edge>0&&v.priceEv>0)tags.push('<span class="tag y">Price beats fair too</span>');
+  if(p.n<10)tags.push(`<span class="tag">Small sample, ${p.n} games</span>`);
+  if(p.nb===1)tags.push('<span class="tag">Fair price from one book</span>');
+  return`<article class="card"><button class="top" data-open="${esc(p.i)}" aria-expanded="${on}">
+  <span class="row"><span><span class="who">${esc(p.p)}</span><br><span class="pick"><b>${esc(pickText(p.m,p.k,v.side,p.l))}</b></span><br><span class="dim sm">${esc(meta.sports[p.k])} · ${esc(short(e.a))} at ${esc(short(e.h))} · ${phase(e)}</span></span>
+  <span class="edge ${v.edge==null?'none':''}"><strong>${v.edge==null?'No edge yet':sg(v.edge)}</strong>${v.best==null?'<span class="sm dim">Not at your books</span>':`<span>${am(v.best)}</span><br><span class="sm dim">${esc(meta.books[v.book])}</span>`}</span></span>
+  ${bars(p,v.side)}
+  <span class="nums"><div><b>${pct(v.l5)}</b>Last 5</div><div><b>${pct(v.l10)}</b>Last 10</div><div><b>${pct(v.season)}</b>Season (${v.ns})</div><div><b>${pct(v.fair)}</b>Fair</div></span>
+  ${tags.join('')}<p class="why">${esc(why(v))}</p></button>${on?detail(v,e):''}</article>`}
+
+function detail(v,e){const p=v.p,s=v.side,mine=myBooks(),bk=Object.entries(p.bk).filter(([,x])=>x[0]!=null||x[1]!=null).sort((a,b)=>(b[1][s]==null?0:dec(b[1][s]))-(a[1][s]==null?0:dec(a[1][s])));
+  const row=(k,l,x,best)=>`<tr><td>${esc(meta.books[k]||k)}${mine.includes(k)?'':' <span class="dim sm">not yours</span>'}</td><td>${l}</td><td class="${best&&s===0?'best':''}">${am(x[0])}</td><td class="${best&&s===1?'best':''}">${am(x[1])}</td></tr>`;
+  const f=(x,h)=>x&&x[1]?`${s?x[1]-x[0]:x[0]} of ${x[1]}`:'–',o=p.op,started=Date.parse(e.t)<=Date.now();
+  return`<div class="more"><table><thead><tr><th>Book</th><th>Line</th><th>${sideName(0,p.m)}</th><th>${sideName(1,p.m)}</th></tr></thead><tbody>${bk.map(([k,x])=>row(k,p.l,x,k===v.book)).join('')}${p.ol.map(x=>row(x[0],x[1],[x[2],x[3]])).join('')}</tbody></table>
+  <dl><dt>Adjusted chance</dt><dd>${pct(v.prob,1)}</dd><dt>No-vig fair chance</dt><dd>${pct(v.fair,1)}${p.nb?` from ${p.nb} book${p.nb>1?'s':''}`:''}</dd><dt>Expected return at ${am(v.best)}</dt><dd>${v.ev==null?'–':sg(v.ev)}</dd><dt>Price alone vs fair</dt><dd>${v.priceEv==null?'–':sg(v.priceEv)}</dd>
+  <dt>Season hit rate range</dt><dd>${v.ci?pct(v.ci[0])+' to '+pct(v.ci[1]):'–'}</dd><dt>Hit rate at home</dt><dd>${f(p.sp?.h)}${p.hm===true?' (tonight)':''}</dd><dt>Hit rate away</dt><dd>${f(p.sp?.a)}${p.hm===false?' (tonight)':''}</dd>
+  <dt>Average, last 10</dt><dd>${p.av==null?'–':p.av.toFixed(1)}${steady(p)?', '+steady(p).toLowerCase():''}</dd><dt>Opponent allows per game</dt><dd>${o?`${o.v.toFixed(1)} vs ${o.avg.toFixed(1)} average, ${o.r} of ${o.of}`:'–'}</dd>
+  <dt>Suggested stake</dt><dd>${v.units>=.05?`${v.units.toFixed(2)}u ($${(v.units*cfg.bankroll*cfg.unitPct/100).toFixed(2)})`:'Pass'}</dd></dl>
+  <p class="dim sm">${o?'Opponent rank 1 allows the fewest, counting the whole team. ':''}Prices from ${new Date(p.at).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'})}${started?', the last check before the game':''}.</p>
+  ${started?'':`<button class="btn" data-bet="${esc(p.i)}">Log this bet</button>`}<button class="btn alt" data-player="${esc(p.p)}">All ${esc(p.p)} props</button></div>`}
+
+function rows(b){let r=b.props.filter(p=>flt.sport==='all'||p.k===flt.sport).filter(p=>!flt.game||p.e===flt.game).map(view);
+  const q=flt.q.trim().toLowerCase();
+  if(q)r=r.filter(v=>v.p.p.toLowerCase().includes(q)||[b.ev[v.p.e].h,b.ev[v.p.e].a].some(t=>t.toLowerCase().includes(q)));
+  else{if(flt.view!=='all')r=r.filter(v=>v.edge!=null&&v.edge*100>=cfg.minEdge&&v.best!=null&&dec(v.best)>=dec(cfg.minOdds)&&dec(v.best)<=dec(cfg.maxOdds)&&!v.p.off);if(flt.view==='both')r=r.filter(v=>v.priceEv>0)}
+  const key={edge:v=>-(v.edge??-9),l10:v=>-(v.l10??-1)*100-Math.min(v.n,99)/100,ev:v=>-(v.ev??-9),time:v=>Date.parse(b.ev[v.p.e].t)/6e4-(v.edge??0)}[flt.sort];
+  return r.sort((a,c)=>key(a)-key(c))}
+const chip=(k,v,t,cur)=>`<button class="chip" data-${k}="${esc(v)}" aria-pressed="${cur===v}">${esc(t)}</button>`;
+
+function drawBoard(){const b=boards[date]||{ev:{},props:[]},sports=[...new Set(b.props.map(p=>p.k))],r=rows(b);
+  const games=Object.entries(b.ev).filter(([,e])=>flt.sport==='all'||e.k===flt.sport).sort((x,y)=>x[1].t<y[1].t?-1:1);
+  $('#main').innerHTML=`<div class="chips">${chip('sport','all','All sports',flt.sport)}${sports.map(s=>chip('sport',s,meta.sports[s],flt.sport)).join('')}</div>
+  <input type="search" id="q" placeholder="Find a player or team" aria-label="Find a player or team" value="${esc(flt.q)}">
+  <div class="chips">${chip('view','edge',`Edge ${cfg.minEdge}% or more`,flt.view)}${chip('view','both','Price agrees',flt.view)}${chip('view','all','Every prop',flt.view)}</div>
+  <div class="row"><select id="game" aria-label="Game"><option value="">All games</option>${games.map(([k,e])=>`<option value="${esc(k)}" ${k===flt.game?'selected':''}>${esc(short(e.a))} at ${esc(short(e.h))}, ${phase(e)}</option>`).join('')}</select>
+  <select id="sort" aria-label="Sort by">${[['edge','Biggest edge'],['ev','Best return'],['l10','Last 10 hit rate'],['time','Start time']].map(([k,t])=>`<option value="${k}" ${k===flt.sort?'selected':''}>${t}</option>`).join('')}</select></div>
+  <div id="list" style="margin-top:14px">${listHtml(b,r)}</div>`}
+function listHtml(b,r){if(!b.props.length)return`<div class="empty"><b>No props for this date yet</b>Lines appear here as the books post them.</div>`;
+  if(!r.length)return`<div class="empty"><b>Nothing clears your filters</b>${b.props.length} props are on this slate.<button class="btn alt" data-view="all">Show every prop</button></div>`;
+  return`<p class="dim sm">${r.length} of ${b.props.length} props</p>${r.slice(0,shown).map(v=>card(v,b)).join('')}${r.length>shown?`<button class="btn alt" data-act="more">Show ${Math.min(40,r.length-shown)} more</button>`:''}<div class="row"><button class="btn alt" data-act="copy">Copy top 10</button><button class="btn alt" data-act="csv">Save as CSV</button></div>`}
+const redrawList=()=>{const b=boards[date]||{ev:{},props:[]};$('#list').innerHTML=listHtml(b,rows(b))};
+
+/* Bets: graded from the board and compared with the last price before the game. */
+async function settle(){let ch=false;const ds=[...new Set(bets.filter(b=>!b.done).map(b=>b.date))];
+  for(const d of ds){const bd=await board(d,d===etNow());for(const b of bets.filter(x=>x.date===d&&!x.done)){const p=bd.props.find(p=>p.i===b.id),e=p&&bd.ev[p.e];if(!p)continue;
+    if(Date.parse(e.t)<=Date.now()&&b.cl==null){b.cl=p.l;b.cf=p.f==null?null:b.side?1-p.f:p.f;ch=true}
+    if(p.res!=null){b.res=p.res;b.r=result(p.res,b.line,b.side);b.done=1;ch=true}else if(e.st==='x'){b.r='dnp';b.done=1;ch=true}}}
+  if(ch)store.set('bets',bets)}
+const clv=b=>b.cl===b.line&&b.cf!=null?b.cf*dec(b.price)-1:null;
+const profit=b=>b.r==='win'?b.units*(dec(b.price)-1):b.r==='loss'?-b.units:0;
+function drawBets(){const g=bets.filter(b=>b.r==='win'||b.r==='loss'),pl=g.reduce((s,b)=>s+profit(b),0),st=g.reduce((s,b)=>s+b.units,0),c=bets.map(clv).filter(x=>x!=null);
+  $('#main').innerHTML=`<div class="stat"><div><b>${g.filter(b=>b.r==='win').length}-${g.filter(b=>b.r==='loss').length}</b>Record</div><div><b>${pl>0?'+':''}${pl.toFixed(2)}u</b>${st?sg(pl/st)+' return':'Profit'}</div><div><b>${c.length?sg(c.reduce((a,b)=>a+b,0)/c.length):'–'}</b>Average CLV</div></div>
+  <p class="dim sm">CLV compares your price with the no-vig price at the last check before the game, which can be up to an hour old. Above zero over many bets is the best sign the process is working.</p>
+  ${bets.length?bets.map((b,i)=>[b,i]).sort((x,y)=>y[0].at-x[0].at).map(([b,i])=>{const v=clv(b);return`<div class="card"><div class="top"><span class="who">${esc(b.player)}</span><br><b>${esc(pickText(b.m,b.k,b.side,b.line))}</b> at ${am(b.price)}<br><span class="dim sm">${b.date}${b.book?' · '+esc(meta.books[b.book]):''} · ${b.units}u</span><br>
+  <span class="tag ${b.r==='win'?'g':b.r==='loss'?'r':''}">${{win:'Won',loss:'Lost',push:'Push',dnp:'Void'}[b.r]||'Open'}${typeof b.res==='number'?', finished with '+b.res:''}</span>${v!=null?`<span class="tag">CLV ${sg(v)}</span>`:b.cl!=null&&b.cl!==b.line?`<span class="tag">Line closed at ${b.cl}, ${(b.cl>b.line)===!b.side?'in your favor':'against you'}</span>`:''}
+  <button class="btn alt" data-del="${i}">Remove</button></div></div>`}).join(''):'<div class="empty"><b>No bets logged</b>Open a prop on the board and tap Log this bet. It grades itself after the game.</div>'}
+  <h2>Back up your bets</h2><p class="dim sm">Bets are saved only in this browser. Copy a backup now and then, or paste one here to restore it.</p><button class="btn alt" data-act="backup">Copy backup</button><textarea id="restore" rows="2" aria-label="Paste a backup" placeholder="Paste a backup" style="margin-top:10px"></textarea><button class="btn alt" data-act="restore">Restore</button>`}
+
+function drawResults(){const E={},S={},B=[0,0,0,0],add=(o,k,x)=>{o[k]??=[0,0,0,0];x.forEach((n,i)=>o[k][i]+=n)};
+  for(const d of Object.values(report)){for(const k in d.edge)add(E,k,d.edge[k]);for(const k in d.sport)add(S,k,d.sport[k]);d.both.forEach((n,i)=>B[i]+=n)}
+  const tr=(n,x)=>`<tr><td>${esc(n)}</td><td>${x[0]}</td><td>${pct(x[1]/x[0],1)}</td><td>${pct(x[2]/x[0],1)}</td><td>${sg(x[3]/x[0])}</td></tr>`,tb=r=>`<table><thead><tr><th></th><th>Props</th><th>Hit</th><th>Fair</th><th>Return</th></tr></thead><tbody>${r}</tbody></table>`;
+  $('#main').innerHTML=Object.keys(E).length?`<h2 style="margin-top:18px">Is the edge real?</h2><p class="dim sm">Every graded prop so far, bet or not. If Hit doesn't beat Fair in the bigger edge rows, the edges are noise. Give it a few thousand props before trusting it.</p><h2>By edge size</h2>${tb(['0-3','3-5','5-8','8+'].filter(k=>E[k]).map(k=>tr(k+'%',E[k])).join(''))}<h2>Edge of 3% or more</h2>${tb(Object.entries(S).map(([k,x])=>tr(k,x)).join('')+(B[0]?tr('Price agrees too',B):''))}<p class="dim sm">Return is per 1u flat bet at the best price from the standard books at the last check before each game.</p>`
+  :'<div class="empty"><b>No graded props yet</b>This fills in the morning after the first slate.</div>'}
+
+function drawSettings(){const n=(k,l,h,s=1)=>`<div class="field"><label for="c-${k}">${l}</label><input type="${k==='minOdds'?'text':'number'}" ${k==='minOdds'?'':'inputmode="decimal"'} step="${s}" id="c-${k}" data-cfg="${k}" value="${cfg[k]}"><span class="dim sm">${h}</span></div>`;
+  $('#main').innerHTML=`<h2>Filters</h2>${n('minEdge','Minimum edge, %','Hides anything smaller on the main view.',.5)}${n('minOdds','Heaviest favorite','For example -200. Hides anything juicier than that.')}${n('maxOdds','Longest odds','For example 400. Hides anything longer.')}
+  <fieldset><legend>Books you can use</legend>${Object.entries(meta.books).map(([k,v])=>`<label class="check"><input type="checkbox" data-book="${k}" ${myBooks().includes(k)?'checked':''}>${esc(v)}</label>`).join('')}<span class="dim sm">Best price only comes from these. All of them still count toward the fair price.</span></fieldset>
+  <h2>Staking</h2>${n('bankroll','Bankroll, $','Saved only in this browser.')}${n('unitPct','One unit, % of bankroll','',.25)}${n('kelly','Kelly fraction, %','25 is quarter Kelly.',5)}${n('cap','Most units on one prop','',.25)}
+  <h2>How edge is worked out</h2><p class="dim">The fair chance is the no-vig price averaged across the books, with Pinnacle counted most. The adjusted chance blends the player's hit rate with that fair chance. Recent games count more, and a small sample moves it only a little. Edge is the gap between the two.</p><p class="dim">A high hit rate often just means the line has moved, so treat props where the price also beats fair as the stronger ones. Injury news and lineups are not in the number.</p>`}
+
+function draw(){const ds=meta?.dates||[],i=ds.indexOf(date),isB=tab==='board';
+  $('#title').textContent={board:'The Slate',bets:'My bets',results:'Results',settings:'Settings'}[tab];
+  const prev=ds.filter(d=>d<date).pop(),next=ds.find(d=>d>date),t=etNow(),nm=date===t?'Today':new Date(date+'T12:00').toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'});
+  $('#dates').innerHTML=isB?`<button data-date="${prev||''}" ${prev?'':'disabled'} aria-label="Earlier slate">‹</button><span>${nm}</span><button data-date="${next||''}" ${next?'':'disabled'} aria-label="Later slate">›</button>`:'';
+  $('#nav').innerHTML=[['board','Board'],['bets','My bets'],['results','Results'],['settings','Settings']].map(([k,n])=>`<button data-tab="${k}" ${k===tab?'aria-current="page"':''}>${n}</button>`).join('');
+  if(!meta){$('#status').textContent='';$('#main').innerHTML='<div class="empty"><b>Waiting for the first update</b>The board fills in after the first scheduled run finishes.</div>';return}
+  const age=(Date.now()-Date.parse(meta.updated))/6e4;$('#status').textContent='Updated '+(age<1.5?'just now':age<90?Math.round(age)+' minutes ago':age<2880?Math.round(age/60)+' hours ago':Math.round(age/1440)+' days ago');
+  const n=[...meta.notes.slice(0,3)];if(age>240)n.unshift('Updates look stuck. Check the Actions tab in GitHub.');if(meta.backlog>25)n.push(`Still collecting ${meta.backlog} past box scores, so some hit rates are short for now.`);
+  $('#notes').innerHTML=isB&&n.length?`<div class="note">${n.map(esc).join('<br>')}</div>`:'';
+  ({board:drawBoard,bets:drawBets,results:drawResults,settings:drawSettings})[tab]()}
+
+async function load(){try{meta=await get('meta.json')}catch{}
+  const t=etNow();if(!date)date=t;if(meta)await Promise.all([board(date,true),get('report.json').then(r=>report=r).catch(()=>{})]);
+  if(meta&&date===t&&!boards[date].props.length&&!draw.jumped){draw.jumped=1;const n=meta.dates.find(d=>d>t);if(n){date=n;await board(n)}}
+  draw();if(meta&&bets.some(b=>!b.done)){await settle();if(tab==='bets')drawBets()}}
+const find=i=>view(boards[date].props.find(p=>p.i===i));
+async function copy(t,m){try{await navigator.clipboard.writeText(t);toast(m)}catch{toast('Copy was blocked by the browser')}}
+
+document.addEventListener('click',async ev=>{const b=ev.target.closest('button');if(!b||b.disabled)return;const d=b.dataset;
+  if(d.tab){tab=d.tab;scrollTo(0,0);draw();if(tab==='bets'){await settle();if(tab==='bets')drawBets()}}
+  else if(d.date){date=d.date;flt.game='';flt.sport='all';shown=40;open=null;await board(date);draw()}
+  else if(d.sport){flt.sport=d.sport;flt.game='';shown=40;draw()}
+  else if(d.view){flt.view=d.view;shown=40;draw()}
+  else if(d.open){open=open===d.open?null:d.open;redrawList()}
+  else if(d.player){flt.q=d.player;open=null;draw();scrollTo(0,0)}
+  else if(d.bet){const v=find(d.bet),p=v.p;const ask=prompt(`Price you got on ${p.p}, ${pickText(p.m,p.k,v.side,p.l)}`,am(v.best??-110));if(ask==null)return;const price=parseInt(ask.replace('+',''));if(!(Math.abs(price)>=100))return toast('Enter American odds, like -110');
+    const u=parseFloat(prompt('Units',String(v.units>=.05?v.units:.5)));if(!(u>0))return;const bk=v.book;
+    bets.push({id:p.i,date,player:p.p,k:p.k,m:p.m,side:v.side,line:p.l,price,units:u,book:v.best===price?bk:null,at:Date.now()});if(store.set('bets',bets))toast('Bet logged')}
+  else if(d.del){if(confirm('Remove this bet?')){bets.splice(+d.del,1);store.set('bets',bets);drawBets()}}
+  else if(d.act==='more'){shown+=40;redrawList()}
+  else if(d.act==='copy'){const bd=boards[date];copy(`The Slate, ${date}\n`+rows(bd).slice(0,10).map((v,i)=>`${i+1}. ${v.p.p} ${pickText(v.p.m,v.p.k,v.side,v.p.l)} ${am(v.best)}${v.book?' '+meta.books[v.book]:''} | edge ${v.edge==null?'n/a':sg(v.edge)} | L10 ${pct(v.l10)} | fair ${pct(v.fair)} | ${v.units>=.05?v.units.toFixed(2)+'u':'pass'}`).join('\n'),'Copied')}
+  else if(d.act==='csv'){const bd=boards[date],q=x=>`"${String(x??'').replace(/"/g,'""')}"`;const t=[['Sport','Game','Player','Pick','Best odds','Book','Edge %','Adjusted %','Fair %','L5 %','L10 %','Season %','Games','Return %','Units','Result'],...rows(bd).map(v=>{const e=bd.ev[v.p.e],c=x=>x==null?'':(x*100).toFixed(1);return[meta.sports[v.p.k],`${e.a} at ${e.h}`,v.p.p,pickText(v.p.m,v.p.k,v.side,v.p.l),v.best,meta.books[v.book],c(v.edge),c(v.prob),c(v.fair),c(v.l5),c(v.l10),c(v.season),v.p.n,c(v.ev),v.units,v.p.res]})].map(r=>r.map(q).join(',')).join('\n');
+    const file=new File([t],`slate-${date}.csv`,{type:'text/csv'});if(navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]})}catch{}}else{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;a.click()}}
+  else if(d.act==='backup')copy(JSON.stringify(bets),'Backup copied');
+  else if(d.act==='restore'){try{const x=JSON.parse($('#restore').value);if(!Array.isArray(x)||x.some(b=>!b.id||!b.date||!b.price))throw 0;const have=new Set(bets.map(b=>b.id+b.at));bets.push(...x.filter(b=>!have.has(b.id+b.at)));store.set('bets',bets);drawBets();toast('Restored')}catch{toast('That is not a backup from this page')}}});
+document.addEventListener('input',e=>{if(e.target.id==='q'){flt.q=e.target.value;shown=40;redrawList()}});
+document.addEventListener('change',e=>{const t=e.target,d=t.dataset;if(t.id==='game'){flt.game=t.value;redrawList()}else if(t.id==='sort'){flt.sort=t.value;redrawList()}
+  else if(d.cfg){const x=parseFloat(String(t.value).replace('+','')),ok=/Odds/.test(d.cfg)?Math.abs(x)>=100:d.cfg==='minEdge'?x>=0:x>0;if(!ok){t.value=cfg[d.cfg];return toast('That value will not work here')}cfg[d.cfg]=x;store.set('cfg',cfg);toast('Saved')}
+  else if(d.book){cfg.books=[...document.querySelectorAll('[data-book]:checked')].map(x=>x.dataset.book);store.set('cfg',cfg);toast('Saved')}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&meta&&Date.now()-Date.parse(meta.updated)>18e5&&tab==='board'){const t=etNow();if(load.day&&load.day!==t)date=t;load.day=t;load()}});
+load.day=etNow();load();
+</script>
+</body>
+</html>
