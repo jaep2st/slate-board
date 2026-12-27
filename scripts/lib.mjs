@@ -199,7 +199,7 @@ export function abbrTeams(events) {
 /** Player game logs and "allowed" averages from stored box scores. */
 export function buildIndex(events, sport) {
   const done = events.filter((e) => !e.dup && e.p && e.p.length).sort((x, y) => (x.t < y.t ? 1 : -1));
-  for (const e of done) if (e.o) for (const r of e.p) if (r[0]) Object.assign(r[3], { first_score: +(r[0] === e.o[0]), last_score: +(r[0] === e.o[1]) });
+  for (const e of done) if (e.o) for (const r of e.p) if (r[0]) { if (e.o[0]) r[3].first_score = +(r[0] === e.o[0]); if (e.o[1]) r[3].last_score = +(r[0] === e.o[1]); }
   const known = new Set();
   for (const e of done) for (const r of e.p) for (const k in r[3]) known.add(k);
   const side = abbrTeams(done), logs = new Map(), allowed = {}, abbr = {};
@@ -281,7 +281,14 @@ export function espnBox(j, live = false) {
   // Scoring plays are written like "Jane Doe 5 Yd pass from ...", so the scorer is the name at the front.
   const rows = [...by.values()].sort((a, b) => b[1].length - a[1].length);
   const tds = (j.scoringPlays || []).filter((x) => /\bTD\b|touchdown/i.test(`${x.type?.text} ${x.type?.abbreviation} ${x.scoringType?.displayName}`));
-  const who = (x) => rows.find((r) => norm(x.text).startsWith(norm(r[1]) + ' '))?.[0] ?? null;
+  // College plays read "R. Marriott pass to J. Derry for 15 yds", with initials instead of first names.
+  const who = (x) => {
+    const text = x.text.match(/\bpass to (.+)/i)?.[1] || x.text, t = norm(text) + ' ';
+    const full = rows.find((r) => t.startsWith(norm(r[1]) + ' '));
+    if (full) return full[0];
+    const short = rows.filter((r) => { const [f, ...l] = norm(r[1]).split(' '); return l.length && t.startsWith(`${f[0]} ${l.join(' ')} `); });
+    return short.length === 1 ? short[0][0] : null;
+  };
   const o = [tds.length ? who(tds[0]) : null, tds.length ? who(tds.at(-1)) : null];
   if (o[0]) by.get(o[0])[3].first_td = 1;
   return { p: [...by.values()], o: j.scoringPlays ? o : undefined };

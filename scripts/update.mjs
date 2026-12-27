@@ -192,6 +192,8 @@ function boxQueue(active) {
 /** Football box scores and touchdown order from ESPN's public pages, which don't use up PropLine requests. */
 const ESPN = { football_nfl: 'nfl', football_ncaaf: 'college-football' };
 async function espnFill(k) {
+  const db0 = loadDb(k);
+  if (!db0.names2) { db0.names2 = 1; touched.add(k); for (const e of events(k)) if (e.o && (!e.o[0] || !e.o[1])) { delete e.o; delete e.eq; if (e.fe) { delete e.p; delete e.fe; } } } // retry games whose scorer wasn't matched
   const near = new Set();
   for (const e of events(k)) { const d = etDate(e.t); if (d >= today && d <= addDays(today, 1)) { near.add(e.h); near.add(e.a); } }
   const need = events(k).filter((e) => e.es && !e.dup && !e.x && (!e.p || !e.o) && !(e.eq && NOW - e.eq < 6 * H) && Date.parse(e.t) < NOW - 4 * H && (near.has(e.h) || near.has(e.a) || etDate(e.t) >= addDays(today, -3)))

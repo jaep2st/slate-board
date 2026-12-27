@@ -65,3 +65,9 @@ test('ESPN football box score', () => {
     scoringPlays: [{ type: { text: 'Field Goal Good', abbreviation: 'FG' }, text: 'Cy Kicker 30 Yd Field Goal' }, { type: { text: 'Passing Touchdown', abbreviation: 'TD' }, text: 'Bo Catcher 9 Yd pass from Al Passer (Kick)' }] });
   assert.deepEqual(r.o, ['espn:2', 'espn:2']); assert.equal(r.p[0][3].passing_attempts, 31); assert.equal(r.p[1][3].first_td, 1); assert.equal(r.p[1][3].receiving_yards, 61);
 });
+
+test('college scoring text', () => {
+  const g = (texts) => L.espnBox({ boxscore: { players: [{ team: { abbreviation: 'UCF' }, statistics: [{ name: 'receiving', keys: ['receptions'], athletes: [['1', 'Jaden Derry'], ['2', 'Rex Marriott'], ['3', 'Max Beamon']].map(([id, displayName]) => ({ athlete: { id, displayName }, stats: ['1'] })) }] }] },
+    scoringPlays: texts.map((text) => ({ type: { text: 'Touchdown' }, text })) }, true).o;
+  assert.deepEqual(g(['R. Marriott pass to J. Derry for 15 yds, for a TD (W. Stone KICK)', 'M. Beamon run for 8 yds, for a TD']), ['espn:1', 'espn:3']);
+});
