@@ -160,7 +160,9 @@ export function readEvent(ev, sport, now, late = false) {
     const others = [];
     for (const [line, at] of row.lines) if (line !== best.line)
       for (const bk of at.main) if (at.bk[bk][0] != null && at.bk[bk][1] != null) others.push([bk, line, ...at.bk[bk]]);
-    out.push({ ...row, lines: undefined, line: best.line, bk: best.at.bk, fair: best.f || rough(row.mk, best.at.bk), fe: best.f ? 0 : 1, others });
+    // One book's yes/no pair is a weak guide for first and last scorer, so use the whole field from every book instead.
+    const own = best.f && !(sport.markets[row.mk].field && best.f.n < 2) ? best.f : null, fair = own || rough(row.mk, best.at.bk);
+    out.push({ ...row, lines: undefined, line: best.line, bk: best.at.bk, fair, fe: own ? 0 : 1, others });
     // Big alternate lines, like 100+ yards: up to three per player, from about +200 to +2500.
     const big = [...row.lines].filter(([l, at]) => { const d = Math.max(0, ...Object.values(at.bk).map((x) => (x[0] == null ? 0 : decimal(x[0])))); return l > best.line && d >= 3 && d <= 26; }).sort((a, b) => a[0] - b[0]);
     const pickd = big.length <= 3 ? big : [big[0], big[big.length >> 1], big.at(-1)];

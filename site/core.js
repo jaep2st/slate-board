@@ -43,7 +43,7 @@ export function pickBest(views, c = {}, by = 'value', loose = false) {
 /** Longshots at +200 or longer: hit at least twice this season, and priced better than the estimate. */
 export function pickLong(views) {
   const ok = views.filter((v) => v.best != null && v.p.tm && dec(v.best) >= 3 && v.p.inj == null && v.p.n >= 5 && v.season[0] >= 2
-    && v.p.nb >= 2 && v.edge > 0 && v.ev > 0 && v.priceEv < 0.25).sort((a, b) => b.ev - a.ev);
+    && Object.values(v.p.bk).filter((x) => x[v.side] != null).length >= 2 && v.edge > 0 && v.ev > 0 && v.priceEv < 0.25).sort((a, b) => b.ev - a.ev);
   const players = new Set(), games = {}, out = [];
   for (const v of ok) {
     const who = v.p.e + v.p.p;
