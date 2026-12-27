@@ -106,6 +106,8 @@ export function scorers(k, plays) {
   return [ids[0] ?? null, ids.at(-1) ?? null];
 }
 
+/** Some books list "Yes", "No" or "No goalscorer" where a name should be. */
+export const notPlayer = (s) => /^(yes|no|none|other|field|no (goal ?)?scorer|no (goal|basket|touchdown).*)$/i.test(String(s || '').trim());
 /** Turn one event's odds into one row per player and market. */
 export function readEvent(ev, sport, now, late = false) {
   const rows = new Map(), idByName = new Map();
@@ -119,7 +121,7 @@ export function readEvent(ev, sport, now, late = false) {
         if (o.dfs_odds_type || (o.liquidity != null && o.liquidity < 25)) continue;
         if (o.last_seen_at && now - Date.parse(o.last_seen_at) > 6 * 36e5) continue;
         const r = readOutcome(o, spec);
-        if (!r) continue;
+        if (!r || notPlayer(r.player)) continue;
         const nm = norm(r.player);
         if (r.pid) idByName.set(nm, r.pid);
         all.push({ ...r, nm, bk: b.key, price: o.price, mk: spec.as || m.key, main: (o.line_type || m.line_type || 'main') === 'main' });

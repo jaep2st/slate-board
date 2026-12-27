@@ -4,7 +4,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS, PRIOR_FIRST } from './config.mjs';
 import { view, pickBest, pickLong, isStrong, bigPlays, gradePlay } from '../site/core.js';
-import { etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, toMinutes, mainPlayers, learn, norm, decimal, r3 } from './lib.mjs';
+import { etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, toMinutes, mainPlayers, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
 const BASE = process.env.PROPLINE_BASE || 'https://api.prop-line.com/v1';
@@ -340,7 +340,7 @@ function describe(row, k, e, ix) {
 
 function buildBoards(active) {
   const dates = new Set([-4, -3, -2, -1, 0, 1].map((n) => addDays(today, n)));
-  for (const d of dates) loadBoard(d);
+  for (const d of dates) { const b = loadBoard(d); b.props = b.props.filter((p) => !notPlayer(p.p)); }
   for (const k of active) {
     const ix = buildIndex(events(k), SPORTS[k]);
     for (const [id, rows] of fresh[k] || []) {
