@@ -65,6 +65,7 @@ export function statValue(spec, s, known) {
     const k = spec.need === 1 ? spec.stats[0] : spec.need;
     if (s[k] == null) return null;
   }
+  if (spec.count) return spec.stats.some((k) => known.has(k)) ? spec.stats.filter((k) => s[k] >= spec.count).length : null;
   let t = 0;
   for (const raw of spec.stats) {
     const neg = raw[0] === '-', k = neg ? raw.slice(1) : raw;
@@ -86,6 +87,19 @@ export function readOutcome(o, spec) {
   if (line == null && spec.thr) line = spec.thr - 0.5;
   if (!player || line == null || !okPrice(o.price)) return null;
   return { player: String(player).replace(/\s*\([^)]*\)\s*$/, '').trim(), side, line: +line, pid: o.player_id || null };
+}
+
+/** First and last scorer of a game from its play-by-play, as [firstId, lastId]. */
+export function scorers(k, plays) {
+  const at = (x) => x.order ?? x.sequence ?? 0, l = [...(plays || [])].sort((a, b) => at(a) - at(b));
+  let ids;
+  if (k.startsWith('football')) ids = l.filter((x) => x.scoring_play && /touchdown/i.test(`${x.type} ${x.description}`)).map((x) => {
+    for (const role of [/^scorer$/i, /^receiver$/i, /^rusher$/i, /return|recover|intercept/i]) { const q = (x.participants || []).find((y) => role.test(y.role)); if (q) return q.player_id; }
+    return null;
+  });
+  else if (k.startsWith('hockey')) ids = l.filter((x) => x.type === 'goal' && x.period_type !== 'SO').map((x) => x.player_id);
+  else ids = l.filter((x) => x.shot_result === 'made' && x.free_throw_number == null && !/free/i.test(x.type)).map((x) => x.player_id);
+  return [ids[0] ?? null, ids.at(-1) ?? null];
 }
 
 /** Turn one event's odds into one row per player and market. */
@@ -118,6 +132,20 @@ export function readEvent(ev, sport, now) {
     if (pair[r.side] == null || r.main) pair[r.side] = r.price;
     if (r.main) at.main.add(r.bk);
   }
+  // Longshots are mostly priced one way only. Where one player must win (first TD, last TD, first goal),
+  // a book's prices are scaled to add up to 100%. Otherwise the margin is a rough allowance.
+  const field = {};
+  for (const row of rows.values()) if (sport.markets[row.mk].field) for (const at of row.lines.values())
+    for (const [bk, x] of Object.entries(at.bk)) if (x[0] != null) { const t = ((field[row.mk] ||= {})[bk] ||= [0, 0]); t[0] += implied(x[0]); t[1]++; }
+  const rough = (mk, bks) => {
+    let s = 0, sw = 0, n = 0;
+    for (const [bk, x] of Object.entries(bks)) {
+      if (x[0] == null) continue;
+      const t = field[mk]?.[bk], p = implied(x[0]), w = BOOKS[bk]?.w ?? 1;
+      s += w * (t && t[1] >= 8 && t[0] > 1.02 ? p / t[0] : p ** 1.12); sw += w; n++;
+    }
+    return n ? { p: s / sw, n } : null;
+  };
   const out = [];
   for (const row of rows.values()) {
     let best = null;
@@ -129,7 +157,11 @@ export function readEvent(ev, sport, now) {
     const others = [];
     for (const [line, at] of row.lines) if (line !== best.line)
       for (const bk of at.main) if (at.bk[bk][0] != null && at.bk[bk][1] != null) others.push([bk, line, ...at.bk[bk]]);
-    out.push({ ...row, lines: undefined, line: best.line, bk: best.at.bk, fair: best.f, others });
+    out.push({ ...row, lines: undefined, line: best.line, bk: best.at.bk, fair: best.f || rough(row.mk, best.at.bk), fe: best.f ? 0 : 1, others });
+    // Big alternate lines, like 100+ yards: up to three per player, from about +200 to +2500.
+    const big = [...row.lines].filter(([l, at]) => { const d = Math.max(0, ...Object.values(at.bk).map((x) => (x[0] == null ? 0 : decimal(x[0])))); return l > best.line && d >= 3 && d <= 26; }).sort((a, b) => a[0] - b[0]);
+    const pickd = big.length <= 3 ? big : [big[0], big[big.length >> 1], big.at(-1)];
+    for (const [line, at] of pickd) { const f = fairOver(at.bk); out.push({ ...row, lines: undefined, line, bk: at.bk, fair: f || rough(row.mk, at.bk), fe: f ? 0 : 1, others: [], alt: 1 }); }
   }
   return out;
 }
@@ -162,6 +194,7 @@ export function abbrTeams(events) {
 /** Player game logs and "allowed" averages from stored box scores. */
 export function buildIndex(events, sport) {
   const done = events.filter((e) => e.p && e.p.length).sort((x, y) => (x.t < y.t ? 1 : -1));
+  for (const e of done) if (e.o) for (const r of e.p) if (r[0]) Object.assign(r[3], { first_score: +(r[0] === e.o[0]), last_score: +(r[0] === e.o[1]) });
   const known = new Set();
   for (const e of done) for (const r of e.p) for (const k in r[3]) known.add(k);
   const side = abbrTeams(done), logs = new Map(), allowed = {}, abbr = {};
@@ -176,7 +209,7 @@ export function buildIndex(events, sport) {
       push('n:' + norm(name), g);
       if (home == null) continue;
       for (const [mk, spec] of Object.entries(sport.markets)) {
-        if (spec.as) continue;
+        if (spec.as || spec.play || spec.count) continue;
         const v = statValue(spec, s, known);
         if (v != null) { (sums[mk] ||= {})[g.opp] = (sums[mk]?.[g.opp] || 0) + v; }
       }

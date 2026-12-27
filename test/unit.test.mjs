@@ -32,3 +32,16 @@ test('most popular line wins, stray book kept', () => {
   const [r] = L.readEvent({ bookmakers: [{ key: 'draftkings', markets: m(20.5, -110, -110) }, { key: 'fanduel', markets: m(20.5, -105, -115) }, { key: 'betmgm', markets: m(21.5, -110, -110) }] }, SPORTS.basketball_nba, Date.now());
   assert.equal(r.line, 20.5); assert.deepEqual(r.others, [['betmgm', 21.5, -110, -110]]);
 });
+
+test('scoring order skips the kicker, free throws and shootouts', () => {
+  const td = (n, role, id) => ({ sequence: n, scoring_play: true, type: 'Passing Touchdown', participants: [{ role: 'passer', player_id: 'qb' }, { role: 'patScorer', player_id: 'k' }, { role, player_id: id }] });
+  assert.deepEqual(L.scorers('football_nfl', [td(9, 'receiver', 'b'), td(2, 'rusher', 'a'), { sequence: 10, scoring_play: true, type: 'Field Goal Good', participants: [] }]), ['a', 'b']);
+  assert.deepEqual(L.scorers('basketball_nba', [{ order: 1, type: 'freethrow', shot_result: 'made', free_throw_number: 1, player_id: 'x' }, { order: 2, type: '2pt', shot_result: 'made', player_id: 'y' }]), ['y', 'y']);
+  assert.deepEqual(L.scorers('hockey_nhl', [{ order: 1, type: 'goal', period_type: 'REG', player_id: 'x' }, { order: 2, type: 'goal', period_type: 'SO', player_id: 'y' }]), ['x', 'x']);
+});
+test('double-doubles', () => { const m = SPORTS.basketball_nba.markets, k = new Set(['points']); assert.equal(L.statValue(m.player_double_double, { points: 20, rebounds: 11, assists: 4 }, k), 2); });
+test('first TD prices scale to 100%', () => {
+  const outcomes = Array.from({ length: 10 }, (_, i) => ({ name: 'P ' + String.fromCharCode(65 + i), price: 700 }));
+  const r = L.readEvent({ bookmakers: [{ key: 'draftkings', markets: [{ key: 'player_1st_td', outcomes }] }] }, SPORTS.football_nfl, Date.now());
+  near(r[0].fair.p, .1); assert.equal(r[0].fe, 1);
+});

@@ -6,4 +6,6 @@ rm -rf /tmp/pb; export DATA_DIR=/tmp/pb PROPLINE_API_KEY=test PROPLINE_BASE=http
 FAKE_NOW=2026-12-26T20:00:00Z node test/mock.mjs & P=$!; sleep 1
 FAKE_NOW=2026-12-26T20:00:00Z node scripts/update.mjs; cp /tmp/pb/boards/2026-12-26.json /tmp/pb-before.json; kill $P
 FAKE_NOW=2026-12-26T20:00:00Z SHIFT=57600000 node test/mock.mjs & P=$!; sleep 1
-FAKE_NOW=2026-12-27T12:00:00Z node scripts/update.mjs; kill $P
+FAKE_NOW=2026-12-27T12:00:00Z node scripts/update.mjs
+FAKE_NOW=2026-12-27T12:30:00Z node scripts/update.mjs # scoring order arrives a run later
+kill $P

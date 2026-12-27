@@ -13,6 +13,9 @@ const HOOPS = {
   player_points_rebounds: S(['points', 'rebounds'], 'Pts+Reb'),
   player_points_assists: S(['points', 'assists'], 'Pts+Ast'),
   player_rebounds_assists: S(['rebounds', 'assists'], 'Reb+Ast'),
+  player_double_double: S(['points', 'rebounds', 'assists', 'steals', 'blocks'], 'Double-double', { thr: 2, count: 10 }),
+  player_triple_double: S(['points', 'rebounds', 'assists', 'steals', 'blocks'], 'Triple-double', { thr: 3, count: 10 }),
+  player_first_basket: S(['first_score'], 'First basket', { thr: 1, need: 1, play: 1, field: 1 }),
   player_blocks_steals: S(['blocks', 'steals'], 'Blk+Stl'),
 };
 const FOOTBALL = {
@@ -29,7 +32,10 @@ const FOOTBALL = {
   player_pass_rush_yds: S(['passing_yards', 'rushing_yards'], 'Pass+Rush yards', { need: 'passing_yards' }),
   player_anytime_td: S(['anytime_td'], 'Anytime TD', { thr: 1 }),
   player_2plus_td: S(['rushing_tds', 'receiving_tds'], '2+ TDs', { thr: 2 }),
-  player_1st_td: S(['first_td'], 'First TD', { thr: 1 }),
+  player_3plus_td: S(['rushing_tds', 'receiving_tds'], '3+ TDs', { thr: 3 }),
+  player_4plus_td: S(['rushing_tds', 'receiving_tds'], '4+ TDs', { thr: 4 }),
+  player_1st_td: S(['first_td'], 'First TD', { thr: 1, field: 1 }),
+  player_last_td: S(['last_score'], 'Last TD', { thr: 1, need: 1, play: 1, field: 1 }),
   player_kicking_points: S(['kicking_points'], 'Kicking points', { need: 1 }),
   player_field_goals_made: S(['field_goals_made'], 'Field goals', { need: 1 }),
 };
@@ -37,8 +43,13 @@ const HOCKEY = {
   player_shots_on_goal: S(['shots_on_goal'], 'Shots on goal'),
   player_points: S(['points_nhl'], 'Points'),
   player_points_1plus: S(['points_nhl'], 'Points', { thr: 1, as: 'player_points' }),
+  player_points_2plus: S(['points_nhl'], 'Points', { thr: 2, as: 'player_points' }),
+  player_points_3plus: S(['points_nhl'], 'Points', { thr: 3, as: 'player_points' }),
   player_assists: S(['points_nhl', '-goals'], 'Assists'),
-  player_goals: S(['goals'], 'Goals', { thr: 1 }),
+  player_goals: S(['goals'], 'Anytime goal', { thr: 1 }),
+  player_goals_2plus: S(['goals'], '2+ goals', { thr: 2 }),
+  player_goals_3plus: S(['goals'], 'Hat trick', { thr: 3 }),
+  player_first_goal: S(['first_score'], 'First goal', { thr: 1, need: 1, play: 1, field: 1 }),
   goalie_saves: S(['saves'], 'Saves', { need: 1 }),
   player_blocked_shots: S(['blocked_shots'], 'Blocked shots'),
   player_power_play_points: S(['power_play_points'], 'Power play points'),
@@ -58,15 +69,31 @@ const BASEBALL = {
   batter_walks: S(['walks'], 'Walks', { need: 1 }),
   batter_stolen_bases: S(['stolen_bases'], 'Stolen bases', { need: 1 }),
   batter_strikeouts: S(['batter_strikeouts'], 'Batter strikeouts', { need: 1 }),
+  batter_2plus_home_runs: S(['home_runs'], '2+ home runs', { thr: 2, need: 1 }),
+  batter_1plus_hits: S(['hits'], 'Hits', { thr: 1, need: 1, as: 'batter_hits' }),
+  batter_2plus_hits: S(['hits'], 'Hits', { thr: 2, need: 1, as: 'batter_hits' }),
+  batter_3plus_hits: S(['hits'], 'Hits', { thr: 3, need: 1, as: 'batter_hits' }),
+  batter_4plus_hits: S(['hits'], 'Hits', { thr: 4, need: 1, as: 'batter_hits' }),
+  batter_1plus_rbis: S(['rbis'], 'RBIs', { thr: 1, need: 1, as: 'batter_rbis' }),
+  batter_2plus_rbis: S(['rbis'], 'RBIs', { thr: 2, need: 1, as: 'batter_rbis' }),
+  batter_3plus_rbis: S(['rbis'], 'RBIs', { thr: 3, need: 1, as: 'batter_rbis' }),
   batter_hits_runs_rbis: S(['hits', 'runs', 'rbis'], 'Hits+Runs+RBIs', { need: 1 }),
 };
 const SOCCER = {
   player_shots: S(['shots'], 'Shots'),
   player_shots_on_target: S(['shots_on_target'], 'Shots on target'),
-  player_assists: S(['assists'], 'Assists', { thr: 1 }),
+  player_assists: S(['assists'], 'To assist', { thr: 1 }),
+  player_2plus_assists: S(['assists'], '2+ assists', { thr: 2 }),
+  goal_or_assist: S(['goals', 'assists'], 'Goal or assist', { thr: 1 }),
+  '2plus_goals': S(['goals'], '2+ goals', { thr: 2 }),
+  first_goal_scorer: S(['first_goal'], 'First goal', { thr: 1, field: 1 }),
+  player_cards: S(['yellow_cards', 'red_cards'], 'To be carded', { thr: 1 }),
   anytime_goal_scorer: S(['goals'], 'Anytime goal', { thr: 1 }),
   goalie_saves: S(['saves'], 'Saves', { need: 1 }),
 };
+
+// Leagues with play-by-play, used to find who scored first and last.
+export const PLAYS = ['basketball_nba', 'football_nfl', 'football_ncaaf', 'hockey_nhl'];
 
 // start = season start as MM-DD. rank = who gets box scores first when requests are tight.
 export const SPORTS = {

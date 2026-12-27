@@ -1,18 +1,18 @@
-import { dec, view as mkView, pickBest, DEFAULTS } from './core.js';
+import { dec, view as mkView, pickBest, pickLong, DEFAULTS } from './core.js';
 const $ = (q) => document.querySelector(q), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt()};`);
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('slate.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('slate.' + k, JSON.stringify(v)); return true; } catch { toast('This browser is blocking saved data'); return false; } } };
 const cfg = { ...DEFAULTS, ...store.get('cfg2', {}) };
 let bets = store.get('bets', []), meta = null, report = {}, tab = 'best', date = null, shown = 40, sheet = null, jumped = false, day = null;
-const boards = {}, F = { by: 'value', sport: 'all', q: '', n: 'l10', min: 0, market: '', game: '', sort: 'edge' };
+const boards = {}, F = { by: 'value', sport: 'all', q: '', n: 'l10', min: 0, market: '', game: '', odds: 0, lm: '', sort: 'edge' };
 const ico = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const I = { best: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.700 19.400l1.200-6L3.400 9.300l6-.7z"/>', props: '<path d="M5 20V11M12 20V4M19 20v-6"/>', bets: '<path d="M5 4h14v16l-3.500-2-3.500 2-3.500-2L5 20zM9 9h6M9 13h4"/>', more: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>', l: '<path d="M15 5l-7 7 7 7"/>', r: '<path d="M9 5l7 7-7 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', d: '<path d="M6 9l6 6 6-6"/>', s: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.500-4.500"/>' };
 
 const etNow = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(Date.now() - 5 * 36e5)); // last night's slate stays up until 5am ET
 const am = (a) => (a == null ? '–' : (a > 0 ? '+' : '') + a), pct = (x, d = 0) => (x == null ? '–' : (x * 100).toFixed(d) + '%'), sg = (x, d = 1) => (x > 0 ? '+' : '') + (x * 100).toFixed(d) + '%';
 const myBooks = () => cfg.books || meta.defaultBooks, C = () => ({ ...cfg, books: myBooks() }), view = (p) => mkView(p, C());
-const yn = (m) => /_td$|goal_scorer|player_goals/.test(m), sideName = (s, m) => (yn(m) ? (s ? 'No' : 'Yes') : s ? 'Under' : 'Over');
-const lab = (k, m) => meta.markets[k]?.[m] || m, low = (s) => (/^(Pts|Reb|Blk|RBI|Hits\+|2\+|3-)/.test(s) ? s : s[0].toLowerCase() + s.slice(1));
-const pickText = (m, k, s, l) => (yn(m) ? (s ? 'No ' + low(lab(k, m)) : lab(k, m)) : `${s ? 'Under' : 'Over'} ${l} ${low(lab(k, m))}`);
+const yn = (k, m, l) => meta.thr?.[k]?.[m] === l + 0.5, sideName = (s, k, m, l) => (yn(k, m, l) ? (s ? 'No' : 'Yes') : s ? 'Under' : 'Over');
+const lab = (k, m) => meta.markets[k]?.[m] || m, low = (s) => (/^(Pts|Reb\+|Blk|RBI|Hits\+|\d)/.test(s) ? s : s[0].toLowerCase() + s.slice(1));
+const pickText = (m, k, s, l) => (yn(k, m, l) ? (s ? 'No ' + low(lab(k, m)) : lab(k, m)) : `${s ? 'Under' : 'Over'} ${l} ${low(lab(k, m))}`);
 const code = (e, home) => (home ? e.hb : e.ab) || String(home ? e.h : e.a).split(' ').pop().slice(0, 3).toUpperCase();
 const COL = ['#b3372b', '#1f5fa8', '#0f766e', '#6b3fa0', '#a8580f', '#1d3f72', '#8a2354', '#3f6b1f', '#4a5568', '#0e6f94'];
 const av = (p, e) => { const t = p.tm || p.p, h = [...t].reduce((a, c) => (a * 31 + c.charCodeAt()) >>> 0, 7); return `<span class="av" style="background:${COL[h % COL.length]}" aria-hidden="true">${esc(p.tm ? code(e, p.tm === e.h) : p.p.split(' ').map((w) => w[0]).join('').slice(0, 2))}</span>`; };
@@ -26,13 +26,13 @@ async function load1(d, again) { if (again || !boards[d]) try { boards[d] = awai
 const board = () => boards[date] || { ev: {}, props: [] };
 
 function why(v) {
-  const o = v.p.op, b = [`Hit in ${v.l10[0]} of the last ${v.l10[1]}`];
+  const o = v.p.op, long = v.best != null && dec(v.best) >= 3, b = [long ? `Hit in ${v.season[0]} of ${v.season[1]} this season` : `Hit in ${v.l10[0]} of the last ${v.l10[1]}`];
   if (v.streak >= 4) b.push(`${v.streak} straight`);
   if (o) { const more = o.v >= o.avg; if (more === !v.side) b.push(`opponent allows ${more ? 'more' : 'less'} than average`); }
-  if (v.priceEv > 0) b.push(`${meta.books[v.book]} is paying more than the fair price`);
+  if (v.priceEv > 0 && !v.p.fe) b.push(`${meta.books[v.book]} is paying more than the fair price`);
   return (b.length > 1 ? b.slice(0, -1).join(', ') + ', and ' + b.at(-1) : b[0]) + '.';
 }
-const meter = (v) => { const lo = 0.2, hi = 0.9, w = (x) => Math.max(2, Math.min(100, ((x - lo) / (hi - lo)) * 100)); return `<span class="meter" aria-hidden="true"><i style="width:${w(v.prob)}%"></i><u style="left:${w(v.need)}%"></u></span><span class="legend"><span><b class="num go">${pct(v.prob)}</b> estimated chance</span><span class="dim">needs <b class="num">${pct(v.need)}</b></span></span>`; };
+const meter = (v) => { const long = v.need < 0.34, lo = long ? 0 : 0.2, hi = long ? Math.max(v.prob, v.need) * 1.35 : 0.9, dp = long ? 1 : 0, w = (x) => Math.max(2, Math.min(100, ((x - lo) / (hi - lo)) * 100)); return `<span class="meter" aria-hidden="true"><i style="width:${w(v.prob)}%"></i><u style="left:${w(v.need)}%"></u></span><span class="legend"><span><b class="num go">${pct(v.prob, dp)}</b> estimated chance</span><span class="dim">needs <b class="num">${pct(v.need, dp)}</b></span></span>`; };
 function pickCard(v, b) {
   const e = b.ev[v.p.e];
   return `<article class="card"><button class="pick" data-open="${esc(v.p.i)}"><span class="head">${av(v.p, e)}<span><span class="name">${esc(v.p.p)}</span><span class="dim sm">${esc(meta.sports[v.p.k])} · ${game(e)} · ${when(e)}</span></span><span class="odds"><b class="num">${am(v.best)}</b><small>${esc(meta.books[v.book])}</small></span></span>
@@ -41,11 +41,22 @@ function pickCard(v, b) {
 const chips = (b) => { const s = [...new Set(b.props.map((p) => p.k))]; return `<div class="scroll">${[['all', 'All sports'], ...s.map((k) => [k, meta.sports[k]])].map(([k, n]) => `<button class="chip" data-sport="${k}" aria-pressed="${F.sport === k}">${esc(n)}</button>`).join('')}</div>`; };
 const seg = (key, cur, xs) => `<div class="seg">${xs.map(([k, n]) => `<button data-${key}="${k}" aria-pressed="${cur === k}">${n}</button>`).join('')}</div>`;
 
+function drawLong(head, b) {
+  const all = b.props.filter((p) => !p.off && (F.sport === 'all' || p.k === F.sport)).map(view).filter((v) => v.best != null && dec(v.best) >= 3), live = (v) => begun(b.ev[v.p.e]) || b.ev[v.p.e].st;
+  const kinds = [...new Set(all.map((v) => lab(v.p.k, v.p.m)))].sort(), f = F.lm && kinds.includes(F.lm) ? all.filter((v) => lab(v.p.k, v.p.m) === F.lm) : all;
+  const top = pickLong(f.filter((v) => !live(v))).slice(0, 10), past = pickLong(f.filter(live)).slice(0, 10), r = Object.values(report).reduce((a, d) => a.map((x, i) => x + (d.long?.[i] || 0)), [0, 0, 0, 0]);
+  $('#main').innerHTML = head + (all.length ? `<div class="scroll" style="padding-top:0">${pill('lm', F.lm, [['', 'All longshots'], ...kinds.map((m) => [m, m])], F.lm)}</div>` : '') +
+    (!all.length ? empty('No longshots yet', 'Plays at +200 or longer show up here as books post them.') : top.length ? '<p class="dim sm" style="margin:0 0 12px">Best paying plays at +200 or longer. Most of these lose, so keep stakes small.</p>' + top.map((v) => pickCard(v, b)).join('') : f.some((v) => !live(v)) ? `<div class="card">${empty('No standouts right now', 'None has enough history at a good enough price. You can still browse them all.')}</div>` : '') +
+    (all.length ? `<button class="btn alt" data-act="long">See all ${f.length.toLocaleString()} longshots</button>` : '') + (past.length ? `<h2>${date === etNow() ? 'Already started' : 'How they did'}</h2>${past.map((v) => pickCard(v, b)).join('')}` : '') +
+    (r[0] ? `<h2>Track record</h2><div class="card stats"><div><b class="num">${r[1]}-${r[0] - r[1]}</b>Top 10 each day</div><div><b class="num">${pct(r[1] / r[0])}</b>Hit rate</div><div><b class="num ${r[3] >= 0 ? 'go' : 'no'}">${r[3] > 0 ? '+' : ''}${r[3].toFixed(1)}u</b>At 1u each</div></div>` : '');
+}
 function drawBest() {
-  const b = board(), all = b.props.filter((p) => !p.off && (F.sport === 'all' || p.k === F.sport)).map(view), go = (v) => begun(b.ev[v.p.e]) || b.ev[v.p.e].st;
+  const b = board(), head = notes() + seg('by', F.by, [['value', 'Best value'], ['likely', 'Most likely'], ['long', 'Longshots']]) + chips(b);
+  if (F.by === 'long') return drawLong(head, b);
+  const all = b.props.filter((p) => !p.off && (F.sport === 'all' || p.k === F.sport)).map(view), go = (v) => begun(b.ev[v.p.e]) || b.ev[v.p.e].st;
   const next = all.filter((v) => !go(v)), top = pickBest(next, C(), F.by).slice(0, 8), past = pickBest(all.filter(go), C(), F.by).slice(0, 8), near = top.length || !next.length ? [] : pickBest(next, C(), F.by, true).slice(0, 3);
   const r = Object.values(report).reduce((a, d) => a.map((x, i) => x + (d.best?.[i] || 0)), [0, 0, 0, 0]);
-  $('#main').innerHTML = notes() + seg('by', F.by, [['value', 'Best value'], ['likely', 'Most likely to hit']]) + chips(b) +
+  $('#main').innerHTML = head +
     (!b.props.length ? empty('No props yet', 'Lines show up here as the books post them.') : '') +
     (top.length ? `<p class="dim sm" style="margin:0 0 12px">${top.length} of ${next.length.toLocaleString()} props pass both checks: hit rate and price.</p>${top.map((v) => pickCard(v, b)).join('')}` : '') +
     (next.length && !top.length ? `<div class="card">${empty('Nothing worth betting right now', 'No prop has both the hit rate and the price. Prices move, so check again closer to game time.')}</div>` : '') +
@@ -66,15 +77,16 @@ const NS = { l5: 'Last 5', l10: 'Last 10', season: 'Season' }, rate = (v) => { c
 function propRows() {
   const b = board(), q = F.q.trim().toLowerCase();
   let r = b.props.filter((p) => (F.sport === 'all' || p.k === F.sport) && (!F.game || p.e === F.game) && (!F.market || lab(p.k, p.m) === F.market) && (!q || [p.p, b.ev[p.e].h, b.ev[p.e].a].some((x) => x.toLowerCase().includes(q)))).map(view);
+  if (F.odds) r = r.filter((v) => v.best != null && v.best >= F.odds);
   if (F.min) r = r.filter((v) => rate(v) != null && rate(v) >= F.min / 100);
   const key = { edge: (v) => -(v.edge ?? -9), hit: (v) => -(rate(v) ?? -1) * 1e3 - v[F.n][1], odds: (v) => -(v.best == null ? 0 : dec(v.best)), time: (v) => Date.parse(b.ev[v.p.e].t) }[F.sort];
   return r.map((v) => [key(v), v]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
 }
-const pill = (id, cur, opts, on) => `<label class="pill ${on ? 'on' : ''}"><span>${esc(opts.find(([k]) => String(k) === String(cur))?.[1] ?? opts[0][1])}</span>${ico(I.d)}<select data-f="${id}" aria-label="${{ n: 'Sample size', min: 'Minimum hit rate', market: 'Market', game: 'Game', sort: 'Sort by' }[id]}">${opts.map(([k, n]) => `<option value="${esc(k)}" ${String(k) === String(cur) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
+const pill = (id, cur, opts, on) => `<label class="pill ${on ? 'on' : ''}"><span>${esc(opts.find(([k]) => String(k) === String(cur))?.[1] ?? opts[0][1])}</span>${ico(I.d)}<select data-f="${id}" aria-label="${{ n: 'Sample size', min: 'Minimum hit rate', market: 'Market', odds: 'Odds', lm: 'Type of longshot', game: 'Game', sort: 'Sort by' }[id]}">${opts.map(([k, n]) => `<option value="${esc(k)}" ${String(k) === String(cur) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
 function drawProps() {
   const b = board(), sp = b.props.filter((p) => F.sport === 'all' || p.k === F.sport), mk = [...new Set(sp.map((p) => lab(p.k, p.m)))].sort(), gs = Object.entries(b.ev).filter(([, e]) => F.sport === 'all' || e.k === F.sport).sort((x, y) => (x[1].t < y[1].t ? -1 : 1));
   $('#main').innerHTML = `<div class="find">${ico(I.s)}<input type="search" id="q" placeholder="Player or team" aria-label="Player or team" value="${esc(F.q)}"></div>${chips(b)}
-  <div class="scroll" style="padding-top:0">${pill('n', F.n, Object.entries(NS), 1)}${pill('min', F.min, [[0, 'Any hit rate'], ...[40, 50, 60, 70, 80, 90].map((x) => [x, x + '% or more'])], F.min)}${pill('market', F.market, [['', 'All markets'], ...mk.map((m) => [m, m])], F.market)}${pill('game', F.game, [['', 'All games'], ...gs.map(([k, e]) => [k, `${code(e, false)} at ${code(e, true)}, ${when(e)}`])], F.game)}${pill('sort', F.sort, [['edge', 'Biggest edge'], ['hit', 'Highest hit rate'], ['odds', 'Longest odds'], ['time', 'Start time']])}</div><div id="list"></div>`;
+  <div class="scroll" style="padding-top:0">${pill('n', F.n, Object.entries(NS), 1)}${pill('min', F.min, [[0, 'Any hit rate'], ...[40, 50, 60, 70, 80, 90].map((x) => [x, x + '% or more'])], F.min)}${pill('odds', F.odds, [[0, 'Any odds'], [200, '+200 or longer'], [500, '+500 or longer'], [1000, '+1000 or longer']], F.odds)}${pill('market', F.market, [['', 'All markets'], ...mk.map((m) => [m, m])], F.market)}${pill('game', F.game, [['', 'All games'], ...gs.map(([k, e]) => [k, `${code(e, false)} at ${code(e, true)}, ${when(e)}`])], F.game)}${pill('sort', F.sort, [['edge', 'Biggest edge'], ['hit', 'Highest hit rate'], ['odds', 'Longest odds'], ['time', 'Start time']])}</div><div id="list"></div>`;
   drawList();
 }
 function drawList() {
@@ -92,12 +104,12 @@ function drawSheet() {
   const row = (k, l, x, top) => `<tr><td>${esc(meta.books[k] || k)}</td><td>${l}</td><td class="${top && !s ? 'top' : ''}">${am(x[0])}</td><td class="${top && s ? 'top' : ''}">${am(x[1])}</td></tr>`;
   $('#sheet').innerHTML = `<div class="in"><div class="head">${av(p, e)}<span><span class="name">${esc(p.p)}</span><span class="dim sm">${game(e)} · ${when(e)}</span></span><button class="x" data-act="close" aria-label="Close">${ico(I.x)}</button></div>
   <p class="bet">${esc(pickText(p.m, p.k, s, p.l))}</p>${v.prob != null && v.need != null ? meter(v) : '<p class="dim sm">No fair price for this one, because no book posts both sides or there is no history yet. Hit rate only.</p>'}
-  ${resTag(p, s)}${p.inj && p.res == null ? `<span class="tag r">${esc(p.inj.filter(Boolean).join(', '))}. Check status</span>` : ''}${p.off && p.res == null ? '<span class="tag r">Line taken down</span>' : ''}${p.n < 10 ? `<span class="tag">Small sample, ${p.n} games</span>` : ''}
+  ${resTag(p, s)}${p.inj && p.res == null ? `<span class="tag r">${esc(p.inj.filter(Boolean).join(', '))}. Check status</span>` : ''}${p.fe ? '<span class="tag">Books post one side only, so fair price is a rough estimate</span>' : ''}${p.off && p.res == null ? '<span class="tag r">Line taken down</span>' : ''}${p.n < 10 ? `<span class="tag">Small sample, ${p.n} games</span>` : ''}
   ${g.length ? `<div class="chart" role="img" aria-label="Last ${g.length} games, oldest first: ${g.map((x) => x[2]).join(', ')}">${g.map((x) => `<i class="${x[2] === p.l ? 'p' : x[2] > p.l === !s ? 'h' : ''}" style="height:${Math.max(0, (x[2] / mx) * 100)}%"></i>`).join('')}<u style="bottom:${(p.l / mx) * 100}%"></u></div><div class="under">${g.map((x) => `<span><b>${x[2]}</b>${n === 5 ? x[0].replace('-', '/') : ''}</span>`).join('')}</div>${seg('n', String(n), [['5', 'Last 5'], ['10', 'Last 10'], ['15', 'Last 15']])}` : '<p class="note">No past games collected for this player yet.</p>'}
   <div class="stats">${[['Last 5', v.l5], ['Last 10', v.l10], ['Season', v.season]].map(([t, x]) => `<div><b class="num">${x[1] ? pct(x[0] / x[1]) : '–'}</b>${t}, ${x[0]} of ${x[1]}</div>`).join('')}</div>
   ${begun(e) || v.best == null ? '' : `<form id="bet"><div class="two"><label style="flex:1" class="sm dim">Your odds<input id="bp" inputmode="text" value="${am(v.best)}"></label><label style="flex:1" class="sm dim">Units<input id="bu" inputmode="decimal" value="${v.units >= 0.05 ? v.units.toFixed(2) : '0.50'}"></label></div><button class="btn">Add to My bets</button></form>`}
-  <h2>Compare prices</h2><table><thead><tr><th>Book</th><th>Line</th><th>${sideName(0, p.m)}</th><th>${sideName(1, p.m)}</th></tr></thead><tbody>${bk.map(([k, x]) => row(k, p.l, x, k === v.book)).join('')}${p.ol.map((x) => row(x[0], x[1], [x[2], x[3]])).join('')}</tbody></table>
-  <h2>Value</h2>${fact('Edge over fair price', v.edge == null ? '–' : sg(v.edge))}${fact('Estimated chance', pct(v.prob, 1))}${fact('Fair chance, vig removed', v.fair == null ? '–' : `${pct(v.fair, 1)}, ${p.nb} book${p.nb > 1 ? 's' : ''}`)}${fact('Expected return', v.ev == null ? '–' : sg(v.ev))}${fact('Return from price alone', v.priceEv == null ? '–' : sg(v.priceEv))}${fact('Suggested stake', v.units >= 0.05 ? `${v.units.toFixed(2)}u, $${((v.units * cfg.bankroll * cfg.unitPct) / 100).toFixed(2)}` : 'Pass')}
+  <h2>Compare prices</h2><table><thead><tr><th>Book</th><th>Line</th><th>${sideName(0, p.k, p.m, p.l)}</th><th>${sideName(1, p.k, p.m, p.l)}</th></tr></thead><tbody>${bk.map(([k, x]) => row(k, p.l, x, k === v.book)).join('')}${p.ol.map((x) => row(x[0], x[1], [x[2], x[3]])).join('')}</tbody></table>
+  <h2>Value</h2>${fact('Edge over fair price', v.edge == null ? '–' : sg(v.edge))}${fact('Estimated chance', pct(v.prob, 1))}${fact(p.fe ? 'Fair chance, rough estimate' : 'Fair chance, vig removed', v.fair == null ? '–' : `${pct(v.fair, 1)}, ${p.nb} book${p.nb > 1 ? 's' : ''}`)}${fact('Expected return', v.ev == null ? '–' : sg(v.ev))}${fact('Return from price alone', v.priceEv == null ? '–' : sg(v.priceEv))}${fact('Suggested stake', v.units >= 0.05 ? `${v.units.toFixed(2)}u, $${((v.units * cfg.bankroll * cfg.unitPct) / 100).toFixed(2)}` : 'Pass')}
   <h2>Form</h2>${fact('Average, last 10', p.av == null ? '–' : p.av.toFixed(1))}${fact('Consistency', steady(p))}${fact('Streak', v.streak ? `${v.streak > 0 ? 'Hit' : 'Missed'} ${Math.abs(v.streak)} straight` : '–')}${fact('Likely range of true hit rate', range(v.season))}${fact('Sample', `${p.n} games, ${p.n < 10 ? 'low' : p.n < 20 ? 'medium' : 'solid'}`)}
   <h2>Matchup</h2>${fact('Home' + (p.hm === true ? ' (this game)' : ''), sp(p.sp?.h))}${fact('Away' + (p.hm === false ? ' (this game)' : ''), sp(p.sp?.a))}${fact('Opponent allows', o ? `${o.v.toFixed(1)} a game, average is ${o.avg.toFixed(1)}` : '–')}${fact('Opponent rank', o ? `${o.r} of ${o.of} (1 allows the fewest)` : '–')}${fact('Injury report', p.inj ? esc(p.inj.filter(Boolean).join(', ')) : /soccer|ncaab/.test(p.k) ? 'Not tracked' : 'Not listed')}
   ${p.g.length ? `<h2>Game log</h2><table><thead><tr><th>Date</th><th>Opponent</th><th>${esc(lab(p.k, p.m))}</th></tr></thead><tbody>${p.g.map((x) => `<tr><td>${x[0].replace('-', '/')}</td><td>${x[3] === 0 ? 'at ' : ''}${esc(x[1] || '–')}</td><td class="${x[2] === p.l ? '' : x[2] > p.l === !s ? 'go' : 'no'}"><b>${x[2]}</b></td></tr>`).join('')}</tbody></table>` : ''}
@@ -126,13 +138,13 @@ function drawBets() {
 
 function drawMore() {
   const E = {}, S = {}, add = (o, k, x) => { o[k] ??= [0, 0, 0, 0]; x.forEach((n, i) => (o[k][i] += n)); };
-  for (const d of Object.values(report)) { for (const k in d.edge) add(E, k, d.edge[k]); for (const k in d.sport) add(S, k, d.sport[k]); if (d.both[0]) add(S, 'Price agrees too', d.both); if (d.best?.[0]) add(S, 'Top 5 each day', d.best); }
+  for (const d of Object.values(report)) { for (const k in d.edge) add(E, k, d.edge[k]); for (const k in d.sport) add(S, k, d.sport[k]); if (d.both[0]) add(S, 'Price agrees too', d.both); if (d.best?.[0]) add(S, 'Top 5 each day', d.best); if (d.long?.[0]) add(S, 'Top 10 longshots', d.long); }
   const tb = (r) => `<div class="card pad"><table><thead><tr><th></th><th>Props</th><th>Hit</th><th>Fair</th><th>Return</th></tr></thead><tbody>${r.map(([n, x]) => `<tr><td>${esc(n)}</td><td>${x[0]}</td><td>${pct(x[1] / x[0])}</td><td>${pct(x[2] / x[0])}</td><td class="${x[3] >= 0 ? 'go' : 'no'}">${sg(x[3] / x[0])}</td></tr>`).join('')}</tbody></table></div>`;
   const fld = (k, l, h) => `<div class="field"><label>${l}<input data-cfg="${k}" inputmode="${/Odds/.test(k) ? 'text' : 'decimal'}" value="${cfg[k]}"></label>${h ? `<p>${h}</p>` : ''}</div>`;
   $('#main').innerHTML = `<h2 style="margin-top:8px">Is it working?</h2>${Object.keys(E).length ? `<p class="dim sm" style="margin-bottom:10px">Every graded prop, bet or not. Hit should beat Fair, and by more in the bigger edge rows. If it doesn't, the edge is noise. Give it a few thousand props.</p>${tb(['0-3', '3-5', '5-8', '8+'].filter((k) => E[k]).map((k) => [k + '% edge', E[k]]))}<p class="dim sm" style="margin:16px 0 10px">Props with an edge of 3% or more, by sport</p>${tb(Object.entries(S))}` : '<p class="dim">Results start the morning after the first slate.</p>'}
   <h2>Your books</h2><div class="card pad">${Object.entries(meta.books).map(([k, n]) => `<div class="field"><label>${esc(n)}<input type="checkbox" data-book="${k}" ${myBooks().includes(k) ? 'checked' : ''}></label></div>`).join('')}</div><p class="dim sm">Best odds only come from these.</p>
   <h2>Bankroll and limits</h2><div class="card pad">${fld('bankroll', 'Bankroll, $')}${fld('unitPct', 'One unit, % of bankroll')}${fld('cap', 'Most units on one bet')}${fld('kelly', 'Kelly fraction, %', '25 means quarter Kelly.')}${fld('minOdds', 'Heaviest favorite')}${fld('maxOdds', 'Longest odds')}</div><p class="dim sm">Odds limits apply to Best bets. Saved only in this browser.</p>
-  <h2>How picks are chosen</h2><p class="dim">Each pick needs 8 or more games of history, prices from at least 3 books, no injury listing, and odds better than the fair price with the vig removed. The estimated chance blends the player's hit rate with that fair price, so a hot streak alone never makes the list.</p><p class="dim" style="margin-top:10px">Best value ranks by how much you'd expect to gain for the risk. Most likely to hit ranks the same picks by chance of winning. No more than two picks come from one game.</p>`;
+  <h2>How picks are chosen</h2><p class="dim">Each pick needs 8 or more games of history, prices from at least 3 books, no injury listing, and odds better than the fair price with the vig removed. The estimated chance blends the player's hit rate with that fair price, so a hot streak alone never makes the list.</p><p class="dim" style="margin-top:10px">Best value ranks by how much you'd expect to gain for the risk. Most likely ranks the same picks by chance of winning. No more than two picks come from one game.</p><p class="dim" style="margin-top:10px">Longshots are plays at +200 or longer that have hit at least twice this season. Books usually post only one side of these, so the fair price is a rougher estimate and suggested stakes stop at 0.25u.</p>`;
 }
 
 function draw() {
@@ -161,8 +173,9 @@ document.addEventListener('click', async (ev) => {
   else if (d.by) { F.by = d.by; draw(); }
   else if (d.open) openSheet(d.open);
   else if (d.n) { sheet.n = +d.n; const y = $('#sheet').scrollTop; drawSheet(); $('#sheet').scrollTop = y; }
-  else if (d.player) { $('#sheet').close(); Object.assign(F, { q: d.player, sport: 'all', market: '', game: '', min: 0 }); tab = 'props'; draw(); scrollTo(0, 0); }
+  else if (d.player) { $('#sheet').close(); Object.assign(F, { q: d.player, sport: 'all', market: '', game: '', min: 0, odds: 0 }); tab = 'props'; draw(); scrollTo(0, 0); }
   else if (d.del) { if (confirm('Remove this bet?')) { bets.splice(+d.del, 1); store.set('bets', bets); drawBets(); } }
+  else if (d.act === 'long') { Object.assign(F, { odds: 200, min: 0, q: '', game: '', market: F.lm, sort: 'edge' }); tab = 'props'; shown = 40; draw(); scrollTo(0, 0); }
   else if (d.act === 'close') $('#sheet').close();
   else if (d.act === 'more') { shown += 40; drawList(); }
   else if (d.act === 'backup') copy(JSON.stringify(bets), 'Backup copied');
@@ -185,7 +198,7 @@ document.addEventListener('submit', (ev) => {
 document.addEventListener('input', (e) => { if (e.target.id === 'q') { F.q = e.target.value; shown = 40; drawList(); } });
 document.addEventListener('change', (e) => {
   const t = e.target, d = t.dataset;
-  if (d.f) { F[d.f] = d.f === 'min' ? +t.value : t.value; shown = 40; const x = t.closest('.scroll').scrollLeft; drawProps(); document.querySelectorAll('.scroll')[1].scrollLeft = x; }
+  if (d.f) { F[d.f] = d.f === 'min' || d.f === 'odds' ? +t.value : t.value; shown = 40; if (d.f === 'lm') return draw(); const x = t.closest('.scroll').scrollLeft; drawProps(); document.querySelectorAll('.scroll')[1].scrollLeft = x; }
   else if (d.cfg) { const x = parseFloat(t.value.replace('+', '')); if (!(/Odds/.test(d.cfg) ? Math.abs(x) >= 100 : x > 0)) { t.value = cfg[d.cfg]; return toast('That value will not work'); } cfg[d.cfg] = x; if (store.set('cfg2', cfg)) toast('Saved'); }
   else if (d.book) { cfg.books = [...document.querySelectorAll('[data-book]:checked')].map((x) => x.dataset.book); if (store.set('cfg2', cfg)) toast('Saved'); }
 });
