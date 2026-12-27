@@ -1,0 +1,26 @@
+name: Timer
+# Waits on the "half-hour" environment (no machine runs while it waits), then starts the next update.
+# Each update starts this again, so the board keeps going without GitHub's scheduler.
+on: workflow_dispatch
+permissions:
+  actions: write
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs: { at: '${{ steps.t.outputs.at }}' }
+    steps:
+      - id: t
+        run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
+  next:
+    needs: start
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: half-hour
+    steps:
+      - env: { GH_TOKEN: '${{ github.token }}', R: '${{ github.repository }}', AT: '${{ needs.start.outputs.at }}' }
+        run: |
+          waited=$(( ($(date +%s) - AT) / 60 ))
+          echo "Waited $waited minutes"
+          if [ "$waited" -lt 15 ]; then echo "::warning::The half-hour environment has no wait timer yet, so stopping here"; exit 0; fi
+          gh api -X POST "repos/$R/actions/workflows/update.yml/dispatches" -f ref=main

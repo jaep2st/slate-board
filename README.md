@@ -13,6 +13,7 @@ A daily player props board that updates itself with GitHub Actions. Odds, box sc
 ## Good to know
 
 - The updater is scheduled twice an hour. GitHub sometimes starts scheduled runs late.
+- `Timer` waits 30 minutes and starts the next update. It needs Settings > Environments > `half-hour` > Wait timer set to 30.
 - `Backup trigger` starts an update if none has run in 45 minutes.
 - Optional daily phone alert: subscribe to a hard-to-guess topic in the ntfy app and save the same name as the secret `NTFY_TOPIC`.
 - Leagues, books and the edge settings are in `scripts/config.mjs`.
