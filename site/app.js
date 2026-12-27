@@ -1,11 +1,12 @@
+import { LIVE, chance, meanFrom, price, gameState, sameGame, readSummary, warnings, plain } from './live.js';
 import { dec, view as mkView, pickBest, pickLong, DEFAULTS } from './core.js';
 const $ = (q) => document.querySelector(q), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt()};`);
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('slate.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('slate.' + k, JSON.stringify(v)); return true; } catch { toast('This browser is blocking saved data'); return false; } } };
-const cfg = { ...DEFAULTS, ...store.get('cfg2', {}) };
+const cfg = { liveCap: 2, ...DEFAULTS, ...store.get('cfg2', {}) };
 let bets = store.get('bets', []), meta = null, report = {}, tune = {}, tab = 'best', date = null, shown = 40, sheet = null, jumped = false, day = null;
 const boards = {}, F = { by: 'value', sport: 'all', q: '', n: 'l10', min: 0, market: '', game: '', odds: 0, lm: '', sort: 'edge' };
 const ico = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
-const I = { best: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.700 19.400l1.200-6L3.400 9.300l6-.7z"/>', props: '<path d="M5 20V11M12 20V4M19 20v-6"/>', bets: '<path d="M5 4h14v16l-3.500-2-3.500 2-3.500-2L5 20zM9 9h6M9 13h4"/>', more: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>', l: '<path d="M15 5l-7 7 7 7"/>', r: '<path d="M9 5l7 7-7 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', d: '<path d="M6 9l6 6 6-6"/>', s: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.500-4.500"/>' };
+const I = { live: '<circle cx="12" cy="12" r="2.5"/><path d="M7.5 16.5a6.4 6.4 0 010-9M16.5 7.5a6.4 6.4 0 010 9M4.7 19.3a10.3 10.3 0 010-14.6M19.3 4.7a10.3 10.3 0 010 14.6"/>', best: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.700 19.400l1.200-6L3.400 9.300l6-.7z"/>', props: '<path d="M5 20V11M12 20V4M19 20v-6"/>', bets: '<path d="M5 4h14v16l-3.500-2-3.500 2-3.500-2L5 20zM9 9h6M9 13h4"/>', more: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>', l: '<path d="M15 5l-7 7 7 7"/>', r: '<path d="M9 5l7 7-7 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', d: '<path d="M6 9l6 6 6-6"/>', s: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.500-4.500"/>' };
 
 const etNow = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(Date.now() - 5 * 36e5)); // last night's slate stays up until 5am ET
 const am = (a) => (a == null ? '–' : (a > 0 ? '+' : '') + a), pct = (x, d = 0) => (x == null ? '–' : (x * 100).toFixed(d) + '%'), sg = (x, d = 1) => (x > 0 ? '+' : '') + (x * 100).toFixed(d) + '%';
@@ -138,17 +139,18 @@ async function settle() {
   for (const d of new Set(bets.filter((b) => !b.done).map((b) => b.date))) {
     const bd = await load1(d);
     for (const b of bets) { if (b.date !== d || b.done) continue; const p = bd.props.find((x) => x.i === b.id), e = p && bd.ev[p.e]; if (!p) continue;
-      if (begun(e) && b.cl == null) { b.cl = p.l; b.cf = p.f == null ? null : b.side ? 1 - p.f : p.f; ch = true; }
+      if (begun(e) && b.cl == null && !b.live) { b.cl = p.l; b.cf = p.f == null ? null : b.side ? 1 - p.f : p.f; ch = true; }
       if (p.res != null) { b.res = p.res; b.r = result(p.res, b.line, b.side); b.done = 1; ch = true; } else if (e.st === 'x') { b.r = 'dnp'; b.done = 1; ch = true; } }
   }
   if (ch) store.set('bets', bets);
 }
 const clv = (b) => (b.cl === b.line && b.cf != null ? b.cf * dec(b.price) - 1 : null), profit = (b) => (b.r === 'win' ? b.units * (dec(b.price) - 1) : b.r === 'loss' ? -b.units : 0);
+const rec = (x) => { const p = x.reduce((s, b) => s + profit(b), 0), w = x.filter((b) => b.r === 'win').length; return `${w}-${x.length - w}, ${p > 0 ? '+' : ''}${p.toFixed(2)}u`; };
 function drawBets() {
-  const g = bets.filter((b) => b.r === 'win' || b.r === 'loss'), pl = g.reduce((s, b) => s + profit(b), 0), c = bets.map(clv).filter((x) => x != null), w = g.filter((b) => b.r === 'win').length;
-  const one = ([b, i]) => { const v = clv(b); return `<div class="card pick"><div class="head"><span><span class="name">${esc(b.player)}</span></span><span></span><span class="odds"><b class="num">${am(b.price)}</b></span></div><p style="font-weight:600">${esc(pickText(b.m, b.k, b.side, b.line))}</p><p class="dim sm">${b.date} · ${b.units}u${b.book ? ' · ' + esc(meta.books[b.book]) : ''}</p><span class="tag ${b.r === 'win' ? 'g' : b.r === 'loss' ? 'r' : ''}">${{ win: 'Won', loss: 'Lost', push: 'Push', dnp: 'Void' }[b.r] || 'Open'}${typeof b.res === 'number' ? ', finished with ' + b.res : ''}</span>${v != null ? `<span class="tag">CLV ${sg(v)}</span>` : b.cl != null && b.cl !== b.line ? `<span class="tag">Closed at ${b.cl}</span>` : ''}<button class="tag" data-del="${i}">Remove</button></div>`; };
+  const g = bets.filter((b) => b.r === 'win' || b.r === 'loss'), pl = g.reduce((s, b) => s + profit(b), 0), lv = g.filter((b) => b.live), c = bets.map(clv).filter((x) => x != null), w = g.filter((b) => b.r === 'win').length;
+  const one = ([b, i]) => { const v = clv(b); return `<div class="card pick"><div class="head"><span><span class="name">${esc(b.player)}</span></span><span></span><span class="odds"><b class="num">${am(b.price)}</b></span></div><p style="font-weight:600">${esc(pickText(b.m, b.k, b.side, b.line))}</p><p class="dim sm">${b.date} · ${b.units}u${b.book ? ' · ' + esc(meta.books[b.book]) : ''}</p><span class="tag ${b.r === 'win' ? 'g' : b.r === 'loss' ? 'r' : ''}">${{ win: 'Won', loss: 'Lost', push: 'Push', dnp: 'Void' }[b.r] || 'Open'}${typeof b.res === 'number' ? ', finished with ' + b.res : ''}</span>${b.live ? `<span class="tag">Live, ${esc(b.live)}</span>` : ''}${v != null ? `<span class="tag">CLV ${sg(v)}</span>` : b.cl != null && b.cl !== b.line ? `<span class="tag">Closed at ${b.cl}</span>` : ''}<button class="tag" data-del="${i}">Remove</button></div>`; };
   const xs = bets.map((b, i) => [b, i]).sort((x, y) => y[0].at - x[0].at), op = xs.filter(([b]) => !b.done), dn = xs.filter(([b]) => b.done);
-  $('#main').innerHTML = `<div class="card stats"><div><b class="num">${w}-${g.length - w}</b>Record</div><div><b class="num ${pl >= 0 ? 'go' : 'no'}">${pl > 0 ? '+' : ''}${pl.toFixed(2)}u</b>Profit</div><div><b class="num">${c.length ? sg(c.reduce((a, b) => a + b, 0) / c.length) : '–'}</b>Average CLV</div></div>${!bets.length ? empty('No bets yet', 'Open any pick and tap Add to My bets. It grades itself after the game.') : ''}${op.length ? '<h2>Open</h2>' + op.map(one).join('') : ''}${dn.length ? '<h2>Settled</h2>' + dn.map(one).join('') : ''}
+  $('#main').innerHTML = `<div class="card stats"><div><b class="num">${w}-${g.length - w}</b>Record</div><div><b class="num ${pl >= 0 ? 'go' : 'no'}">${pl > 0 ? '+' : ''}${pl.toFixed(2)}u</b>Profit</div><div><b class="num">${c.length ? sg(c.reduce((a, b) => a + b, 0) / c.length) : '–'}</b>Average CLV</div></div>${lv.length ? `<p class="dim sm" style="margin-bottom:12px">Pregame: ${rec(g.filter((b) => !b.live))}. Live: ${rec(lv)}.</p>` : ''}${!bets.length ? empty('No bets yet', 'Open any pick and tap Add to My bets. It grades itself after the game.') : ''}${op.length ? '<h2>Open</h2>' + op.map(one).join('') : ''}${dn.length ? '<h2>Settled</h2>' + dn.map(one).join('') : ''}
   ${bets.length ? '<p class="dim sm">CLV compares your odds with the fair price at the last check before the game. Staying above zero over many bets is the best sign you are beating the market.</p>' : ''}<h2>Backup</h2><p class="dim sm">Bets are saved only in this browser.</p><button class="btn alt" data-act="backup">Copy backup</button><textarea id="restore" rows="2" aria-label="Paste a backup" placeholder="Paste a backup" style="margin-top:12px"></textarea><button class="btn alt" data-act="restore">Restore</button>`;
 }
 
@@ -167,17 +169,150 @@ function drawMore() {
   <h2>What it has learned</h2>${learned()}
   <h2>Phone alerts</h2><p class="dim">One message a day with up to three best bets and a longshot, leaning toward bigger payouts, plus how the last card did. Weekends from 11am ET, weekdays from 4:30pm. No strong picks, no message.</p><ol class="dim steps"><li>Install the free <b>ntfy</b> app.</li><li>In it, tap + and subscribe to a topic with a long name nobody would guess.</li><li>Add that same name as a secret called NTFY_TOPIC in <a href="https://github.com/jaep2st/slate-board/settings/secrets/actions/new">GitHub</a>.</li></ol>
   <h2>Your books</h2><div class="card pad">${Object.entries(meta.books).map(([k, n]) => `<div class="field"><label>${esc(n)}<input type="checkbox" data-book="${k}" ${myBooks().includes(k) ? 'checked' : ''}></label></div>`).join('')}</div><p class="dim sm">Best odds only come from these.</p>
-  <h2>Bankroll and limits</h2><div class="card pad">${fld('bankroll', 'Bankroll, $')}${fld('unitPct', 'One unit, % of bankroll')}${fld('cap', 'Most units on one bet')}${fld('kelly', 'Kelly fraction, %', '25 means quarter Kelly.')}${fld('minOdds', 'Heaviest favorite')}${fld('maxOdds', 'Longest odds')}</div><p class="dim sm">Odds limits apply to Best bets. Saved only in this browser.</p>
+  <h2>Bankroll and limits</h2><div class="card pad">${fld('bankroll', 'Bankroll, $')}${fld('unitPct', 'One unit, % of bankroll')}${fld('cap', 'Most units on one bet')}${fld('kelly', 'Kelly fraction, %', '25 means quarter Kelly.')}${fld('minOdds', 'Heaviest favorite')}${fld('maxOdds', 'Longest odds')}${fld('liveCap', 'Live bets per day, units', 'The Live tab stops logging bets once you reach this.')}</div><p class="dim sm">Odds limits apply to Best bets. Saved only in this browser.</p>
   <h2>How picks are chosen</h2><p class="dim">Each pick needs 8 or more games of history, prices from at least 3 books, no injury listing, and odds better than the fair price with the vig removed. The estimated chance blends the player's hit rate with that fair price, so a hot streak alone never makes the list. Basketball hit rates are also adjusted for recent minutes. When a main teammate is out, only half the edge counts, and basketball unders are skipped.</p><p class="dim" style="margin-top:10px">Best value ranks by how much you'd expect to gain for the risk. Most likely ranks the same picks by chance of winning. No more than two picks come from one game.</p><p class="dim" style="margin-top:10px">Longshots are plays at +200 or longer that have hit at least twice this season. Books usually post only one side of these, so the fair price is a rougher estimate and suggested stakes stop at 0.25u.</p>`;
 }
 
+/* Live tab: scores and box scores come straight from ESPN to this page, so nothing here uses the odds feed. */
+const LV = { games: {}, box: {}, game: null, q: '', shown: 25, form: null, at: 0, err: 0 };
+const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/';
+const LB = () => boards[etNow()] || { ev: {}, props: [] };
+const liveEv = () => Object.entries(LB().ev).filter(([, e]) => LIVE[e.k]);
+const canLive = (p) => !p.alt && !p.np && LIVE[p.k]?.m[p.m];
+const openLiveBets = () => bets.filter((b) => !b.done && b.date === etNow() && LIVE[b.k]?.m[b.m]);
+const livePicks = () => pickBest(LB().props.filter((p) => !p.off && !p.lv && canLive(p)).map((p) => mkView(p, C())), C()).slice(0, 6);
+const liveUsed = () => bets.filter((b) => b.live && b.date === etNow()).reduce((s, b) => s + b.units, 0);
+
+async function pollLive(now) {
+  clearTimeout(pollLive.t);
+  if (tab !== 'live' || document.hidden || !meta) return;
+  if (!now && Date.now() - LV.at < 12e3) { pollLive.t = setTimeout(pollLive, 12e3); return; }
+  LV.at = Date.now();
+  const grab = async (u) => { const r = await fetch(ESPN + u, { signal: AbortSignal.timeout(12e3) }); if (!r.ok) throw new Error(r.status); return r.json(); };
+  try {
+    await load1(etNow());
+    const evs = liveEv(), sports = [...new Set(evs.map(([, e]) => e.k))], ymd = etNow().replace(/-/g, '');
+    await Promise.all(sports.map(async (k) => {
+      const j = await grab(`${LIVE[k].path}/scoreboard?limit=100&dates=${ymd}`);
+      for (const x of j.events || []) { const g = { ...gameState(k, x.competitions[0], x.status), id: x.id }, m = evs.find(([, e]) => e.k === k && sameGame(g, e)); if (m) LV.games[m[0]] = g; }
+    }));
+    const want = new Set([LV.game, LV.form?.p.e, ...openLiveBets().map((b) => LB().props.find((p) => p.i === b.id)?.e), ...livePicks().map((v) => v.p.e)]
+      .filter((e) => e && LV.games[e] && LV.games[e].state !== 'pre' && !(LV.games[e].state === 'post' && LV.box[e]?.game.state === 'post')));
+    await Promise.all([...want].slice(0, 8).map(async (e) => { const k = LB().ev[e].k, b = readSummary(k, await grab(`${LIVE[k].path}/summary?event=${LV.games[e].id}`)); if (b) LV.box[e] = b; }));
+    LV.err = 0; LV.ok = Date.now();
+  } catch (x) { LV.err++; console.warn('Live update failed', x); }
+  if (tab === 'live') { if ($('#sheet').open && LV.form) showCheck(); else if (document.activeElement?.id === 'lq') drawLiveRows(); else drawLive(); }
+  clearTimeout(pollLive.t); pollLive.t = setTimeout(pollLive, 25e3);
+}
+
+/** What a player has right now, plus the live chance at a line. */
+function nowFor(p, line = p.l) {
+  const g = LV.games[p.e], box = LV.box[p.e], [val, fit] = LIVE[p.k].m[p.m];
+  if (!g) return null;
+  const who = box && (box.players.get(plain(p.p)) || [...box.players.values()].find((x) => p.pid === 'espn:' + x.id)), gm = box?.game && box.game.left <= g.left ? box.game : g;
+  const cur = who ? val(who.s) : 0, home = who ? who.home : p.hm, lead = home == null ? 0 : (home ? 1 : -1) * (gm.home.s - gm.away.s), base = p.lv ? null : p.q ?? p.f, td = fit === 'td';
+  const mu = base == null || !fit ? null : td ? (p.l === 0.5 ? -Math.log(1 - Math.min(0.95, base)) : null) : meanFrom(fit, p.l, Math.min(0.97, Math.max(0.03, base)));
+  const c = mu ? chance({ sport: p.k, market: p.m, mu, now: cur, left: gm.left, line, lead, starter: who ? who.starter : p.lu?.[0] !== 'bench' }) : null;
+  return { g: gm, who, cur, c, td, warn: warnings(p.k, gm, who), ready: !!box };
+}
+const clock = (g) => (g.state === 'post' ? 'Final' : g.state === 'pre' ? 'Not started' : g.detail), score = (g) => `${g.away.a} ${g.away.s}, ${g.home.a} ${g.home.s}`;
+function needs(n, line, side) {
+  if (n.g.state === 'post') return n.cur === line ? 'Push' : n.cur > line === !side ? 'Hit' : 'Missed';
+  if (!side) return n.cur > line ? 'Already there' : `Needs ${Math.floor(line) + 1 - n.cur} more`;
+  return n.cur > line ? 'Went over' : `${Math.floor(line) - n.cur} to spare`;
+}
+function track(p, side, line, extra = '') {
+  const n = nowFor(p, line), e = LB().ev[p.e]; if (!n) return '';
+  const pr = n.c && (side ? n.c.under : n.c.over), full = Math.min(100, (n.cur / Math.max(line, n.cur, 0.5)) * 100);
+  return `<article class="card"><button class="pick" data-lp="${esc(p.i)}"><span class="head">${av(p, e)}<span><span class="name">${esc(p.p)}</span><span class="dim sm">${esc(score(n.g))} · ${esc(clock(n.g))}</span></span><span class="odds"><b class="num">${n.ready ? n.cur : '–'}</b><small>now</small></span></span>
+  <span class="bet" style="font-size:20px">${esc(pickText(p.m, p.k, side, line))}</span><span class="meter" aria-hidden="true"><i style="width:${n.ready ? full : 0}%"></i></span><span class="legend"><span>${n.ready ? needs(n, line, side) : 'Loading'}</span>${pr != null && n.ready && n.g.state === 'in' ? `<span><b class="num ${pr >= 0.5 ? 'go' : 'no'}">${pct(pr)}</b> chance now</span>` : ''}</span>${extra}${n.warn.map(([c, t]) => `<span class="tag ${c}">${esc(t)}</span>`).join('')}</button></article>`;
+}
+/** Pregame: the shortest odds worth taking at today's line, for picks and near misses. */
+function targets() {
+  const up = LB().props.filter((p) => !p.off && canLive(p) && p.f != null && !p.fe && !begun(LB().ev[p.e])).map((p) => mkView(p, C())), seen = new Set();
+  return [...pickBest(up, C()), ...pickBest(up, C(), 'value', true)].filter((v) => !seen.has(v.p.p) && seen.add(v.p.p)).slice(0, 8).map((v) => { const d = Math.max(dec(price(v.prob, 0, -110).need), 1.005 / v.fair) - 1; return { v, need: d >= 0.9999 ? Math.ceil(d * 100 - 1e-6) : -Math.floor(100 / d) }; }); // a 5% cushion, and better than the fair price too
+}
+function drawLive() {
+  const B = LB(), ord = ([k]) => ({ in: 0, post: 2 }[LV.games[k]?.state] ?? 1), evs = liveEv().sort((x, y) => ord(x) - ord(y) || (x[1].t < y[1].t ? -1 : 1)), on = evs.filter(([k]) => LV.games[k]?.state === 'in'), mine = openLiveBets(), T = targets();
+  const picks = livePicks().filter((v) => LV.games[v.p.e]?.state === 'in' && !mine.some((b) => b.id === v.p.i));
+  const say = LV.err > 1 ? 'Live scores are not loading. Trying again.' : !LV.ok ? 'Loading live scores…' : on.length ? 'Scores refresh about every 25 seconds.' : '';
+  $('#main').innerHTML = `${say ? `<p class="dim sm">${say}</p>` : ''}
+  ${!evs.length ? empty('No NBA or NFL games today', 'Live tracking covers the NBA and NFL for now.') : ''}
+  ${mine.length ? `<h2>Your bets</h2>${mine.map((b) => { const p = B.props.find((x) => x.i === b.id); return p ? track(p, b.side, b.line, `<span class="tag">${am(b.price)}, ${b.units}u${b.live ? ', live' : ''}</span>`) : ''; }).join('')}` : ''}
+  ${picks.length ? `<h2>Today's picks</h2>${picks.map((v) => track(v.p, v.side, v.p.l)).join('')}` : ''}
+  ${evs.length ? `<h2>Check a live price</h2><p class="dim sm" style="margin-bottom:10px">Pick a game, then a player, and enter what your book is offering.</p><div class="card">${evs.map(([k, e]) => {
+    const g = LV.games[k], going = g && g.state !== 'pre';
+    return `<button class="item" data-lg="${esc(k)}" aria-expanded="${LV.game === k}"><span class="dot ${g?.state === 'in' ? 'on' : ''}"></span><span><span class="name">${going ? esc(score(g)) : game(e)}</span><span class="m">${esc(meta.sports[e.k])} · ${going ? esc(clock(g)) : when(e)}</span></span>${ico(LV.game === k ? I.d : I.r)}</button>${LV.game === k ? `<div class="sub"><input type="search" id="lq" placeholder="Player" aria-label="Player" value="${esc(LV.q)}"><div id="lrows"></div></div>` : ''}`;
+  }).join('')}</div>` : ''}
+  ${T.length ? `<h2>Prices to wait for</h2><p class="dim sm" style="margin-bottom:10px">Before the game, only bet these at the odds shown or better. Once it starts, use the check above, because the number changes.</p><div class="card">${T.map(({ v, need: n }) => {
+    const ok = dec(v.best) >= dec(n);
+    return `<button class="item" data-open="${esc(v.p.i)}" data-live="1">${av(v.p, B.ev[v.p.e])}<span><span class="name">${esc(v.p.p)}</span><span class="l">${esc(pickText(v.p.m, v.p.k, v.side, v.p.l))}</span><span class="m">Now <b>${am(v.best)}</b> ${esc(meta.books[v.book])} · ${when(B.ev[v.p.e])}</span></span><span class="hit"><b class="num ${ok ? 'go' : ''}">${am(n)}</b><small>${ok ? 'good now' : 'or better'}</small></span></button>`;
+  }).join('')}</div>` : ''}
+  <p class="dim sm" style="margin:16px 0">Live bets today: ${liveUsed().toFixed(2)} of ${cfg.liveCap}u. The chances were tested on this season's games, but not against live odds. Books see plays before we do.</p>`;
+  if (LV.game) drawLiveRows();
+}
+function drawLiveRows() {
+  const box = $('#lrows'); if (!box) return;
+  const q = plain(LV.q), has = (p) => (LIVE[p.k].m[p.m][1] ? 1 : 0), r = LB().props.filter((p) => p.e === LV.game && canLive(p) && (!q || plain(p.p).includes(q))).map((p) => [p, nowFor(p)])
+    .sort((x, y) => has(y[0]) - has(x[0]) || (y[1]?.cur || 0) / (y[0].l || 1) - (x[1]?.cur || 0) / (x[0].l || 1));
+  box.innerHTML = r.length ? r.slice(0, LV.shown).map(([p, n]) => `<button class="item" data-lp="${esc(p.i)}"><span></span><span><span class="l"><b>${esc(p.p)}</b></span><span class="m">${esc(lab(p.k, p.m))}, ${p.lv ? 'line' : 'pregame line'} ${p.l}</span></span><span class="hit"><b class="num">${n?.ready ? n.cur : '–'}</b><small>${n?.c && n.ready && n.g.state === 'in' ? pct(n.c.over) + (n.td ? ' chance' : ' over') : ''}</small></span></button>`).join('') + (r.length > LV.shown ? '<button class="btn alt" data-act="lmore">Show more</button>' : '') : empty('No players found', 'Try another name.');
+}
+
+/* The live price check. */
+function openLive(id) {
+  const p = LB().props.find((x) => x.i === id); if (!p) return;
+  const mine = openLiveBets().find((b) => b.id === id), v = mkView(p, C());
+  LV.form = { p, side: LIVE[p.k].m[p.m][1] === 'td' ? 0 : mine ? mine.side : v.side, line: String(p.l), odds: '', units: '0.25' };
+  drawCheck(); const s = $('#sheet'); if (!s.open) s.showModal(); s.scrollTop = 0; pollLive(true);
+}
+function drawCheck() {
+  const { p, side, line, odds, units } = LV.form, e = LB().ev[p.e], td = LIVE[p.k].m[p.m][1] === 'td', inp = (id, l, v, ph) => `<label style="flex:1" class="sm dim">${l}<input id="${id}" inputmode="${id === 'lo' ? 'text' : 'decimal'}" autocomplete="off" ${ph ? `placeholder="${ph}"` : ''} value="${esc(v)}"></label>`;
+  $('#sheet').innerHTML = `<div class="in"><div class="head">${av(p, e)}<span><span class="name">${esc(p.p)}</span><span class="dim sm" id="lclock"></span></span><button class="x" data-act="close" aria-label="Close">${ico(I.x)}</button></div>
+  <p class="bet">${esc(lab(p.k, p.m))}</p><div class="card stats" id="lnow" style="box-shadow:none;background:var(--fill)"></div><div id="lwarn"></div>
+  <form id="lcheck">${td ? '' : `<div class="seg"><button type="button" data-ls="0" aria-pressed="${!side}">Over</button><button type="button" data-ls="1" aria-pressed="${!!side}">Under</button></div>`}
+  <div class="two" style="margin-top:14px">${td ? '' : inp('ll', 'Live line', line)}${inp('lo', 'Live odds', odds, '-110')}${inp('lu', 'Units', units)}</div>
+  <div id="lres" aria-live="polite"></div><button class="btn" id="ladd">Log live bet</button></form></div>`;
+  showCheck();
+}
+function showCheck() {
+  if (!LV.form || !$('#lres')) return;
+  const { p, side } = LV.form, line = parseFloat(LV.form.line), odds = parseInt(String(LV.form.odds).replace('+', '')), n = nowFor(p, Number.isFinite(line) ? line : p.l), nba = p.k === 'basketball_nba', okOdds = Math.abs(odds) >= 100;
+  $('#lclock').textContent = n ? `${score(n.g)} · ${clock(n.g)}` : 'Waiting for the live score';
+  $('#lnow').innerHTML = `<div><b class="num">${n?.ready ? n.cur : '–'}</b>Now</div><div><b class="num">${p.l}</b>${p.lv ? 'Line' : 'Pregame line'}</div><div><b class="num">${nba ? n?.who?.s.min ?? '–' : p.av == null ? '–' : p.av.toFixed(1)}</b>${nba ? 'Minutes' : 'Average'}</div>`;
+  $('#lwarn').innerHTML = (n?.warn || []).map(([c, t]) => `<span class="tag ${c}">${esc(t)}</span>`).join('');
+  $('#ladd').disabled = !(n?.ready && n.g.state === 'in' && okOdds && Number.isFinite(line) && n.cur <= line);
+  const box = (c, h, t) => { $('#lres').innerHTML = `<div class="verdict ${c}"><b>${h}</b><span>${t}</span></div>`; };
+  if (n?.g.state === 'pre') return box('', 'Game has not started', 'Come back after it starts.');
+  if (!n?.ready) return box('', 'Waiting for the box score', 'This takes a few seconds.');
+  if (n.g.state === 'post') return box('', 'Game over', `Finished with ${n.cur}.`);
+  if (!Number.isFinite(line)) return box('', 'Enter the line', 'Use the number your book shows.');
+  if (n.cur > line) return box('', side ? 'Already lost' : 'Already hit', `${esc(p.p)} is past ${line}.`);
+  if (!n.c) return box('', 'Tracking only', LIVE[p.k].m[p.m][1] ? 'There was no pregame price to work from, so there is no price check.' : 'The live math has not been tested on this stat, so there is no price check.');
+  if (n.who?.gone || n.who?.hurt) return box('no', 'Pass', 'Check the player is still in the game. The estimate assumes a normal role.');
+  const win = side ? n.c.under : n.c.over, rough = n.td ? ' Touchdown estimates are rough and were not tested.' : '';
+  if (!okOdds) { const t = price(win, n.c.push, -110).need; return box('', `${pct(win)} chance`, (t == null || t > 3000 ? 'Not worth taking at any likely odds.' : `Good at ${am(t)} or better. Enter your odds to check.`) + rough); }
+  const r = price(win, n.c.push, odds), book = 1 / dec(odds);
+  if (win - book > 0.15) return box('wa', 'Too good, check first', `We say ${pct(win)}, the odds say ${pct(book)}. A gap this big usually means the book knows something, like an injury, or our score is behind.`);
+  if (r.ev >= 0.05) return box('go', 'Good price', `${pct(win)} chance, needs ${pct(book)}. Expected return ${sg(r.ev)}.${rough}`);
+  box('no', 'Pass', `${pct(win)} chance, needs ${pct(book)}.${r.need == null || r.need > 3000 ? '' : ` You'd want ${am(r.need)} or better.`}${rough}`);
+}
+function addLive() {
+  const f = LV.form, line = parseFloat(f.line), odds = parseInt(String(f.odds).replace('+', '')), units = parseFloat(f.units), n = nowFor(f.p, line);
+  if (n?.g.state !== 'in') return toast('This game is not live');
+  if (!(Math.abs(odds) >= 100)) return toast('Enter odds like -110');
+  if (!(units > 0)) return toast('Enter how many units');
+  if (liveUsed() + units > cfg.liveCap + 1e-9) return toast(`That passes your ${cfg.liveCap}u live limit for today`);
+  bets.push({ id: f.p.i, date: etNow(), player: f.p.p, k: f.p.k, m: f.p.m, side: f.side, line, price: odds, units, book: null, at: Date.now(), live: n.g.detail, had: n.cur, lp: n.c ? (f.side ? n.c.under : n.c.over) : null });
+  if (store.set('bets', bets)) { LV.form = null; $('#sheet').close(); toast('Live bet logged'); drawLive(); }
+}
+
 function draw() {
-  $('#title').textContent = { best: 'Best bets', props: 'Props', bets: 'My bets', more: 'More' }[tab];
-  $('#nav').innerHTML = [['best', 'Best bets'], ['props', 'Props'], ['bets', 'My bets'], ['more', 'More']].map(([k, n]) => `<button data-tab="${k}" ${k === tab ? 'aria-current="page"' : ''}>${ico(I[k])}${n}</button>`).join('');
+  $('#title').textContent = { live: 'Live', best: 'Best bets', props: 'Props', bets: 'My bets', more: 'More' }[tab];
+  $('#nav').innerHTML = [['best', 'Best bets'], ['live', 'Live'], ['props', 'Props'], ['bets', 'My bets'], ['more', 'More']].map(([k, n]) => `<button data-tab="${k}" ${k === tab ? 'aria-current="page"' : ''}>${ico(I[k])}${n}</button>`).join('');
   const ds = meta?.dates || [], prev = ds.filter((d) => d < date).pop(), next = ds.find((d) => d > date);
   $('#dates').innerHTML = (tab === 'best' || tab === 'props') && meta ? `<div class="dates"><button data-date="${prev || ''}" ${prev ? '' : 'disabled'} aria-label="Earlier slate">${ico(I.l)}</button><span>${date === etNow() ? 'Today' : new Date(date + 'T12:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</span><button data-date="${next || ''}" ${next ? '' : 'disabled'} aria-label="Later slate">${ico(I.r)}</button></div>` : '';
   if (!meta) { $('#main').innerHTML = empty('Waiting for the first update', 'The board fills in after the first scheduled run.'); return; }
-  ({ best: drawBest, props: drawProps, bets: drawBets, more: drawMore })[tab]();
+  ({ live: drawLive, best: drawBest, props: drawProps, bets: drawBets, more: drawMore })[tab]();
 }
 async function load() {
   day = etNow(); try { meta = await get('meta.json'); } catch {}
@@ -191,8 +326,13 @@ async function copy(t, m) { try { await navigator.clipboard.writeText(t); toast(
 document.addEventListener('click', async (ev) => {
   if (ev.target === $('#sheet')) return $('#sheet').close();
   const b = ev.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
-  if (d.tab) { tab = d.tab; shown = 40; draw(); scrollTo(0, 0); if (tab === 'bets') { await settle(); if (tab === 'bets') drawBets(); } }
+  if (d.tab) { tab = d.tab; shown = 40; draw(); scrollTo(0, 0); if (tab === 'live') pollLive(true); if (tab === 'bets') { await settle(); if (tab === 'bets') drawBets(); } }
   else if (d.date) { date = d.date; F.game = F.market = ''; F.sport = 'all'; shown = 40; await load1(date); draw(); }
+  else if (d.lg != null) { LV.game = LV.game === d.lg ? null : d.lg; LV.q = ''; LV.shown = 25; drawLive(); pollLive(true); }
+  else if (d.lp) openLive(d.lp);
+  else if (d.ls != null) { LV.form.side = +d.ls; drawCheck(); }
+  else if (d.act === 'lmore') { LV.shown += 40; drawLiveRows(); }
+  else if (d.live) { date = etNow(); LV.form = null; openSheet(d.open); }
   else if (d.sport) { const x = document.querySelector('.scroll').scrollLeft; F.sport = d.sport; F.game = F.market = ''; shown = 40; draw(); document.querySelector('.scroll').scrollLeft = x; }
   else if (d.lm != null) { const x = b.parentElement.scrollLeft; F.lm = d.lm; draw(); document.querySelectorAll('.scroll')[1].scrollLeft = x; }
   else if (d.by) { F.by = d.by; draw(); }
@@ -214,18 +354,23 @@ document.addEventListener('click', async (ev) => {
   }
 });
 document.addEventListener('submit', (ev) => {
+  if (ev.target.id === 'lcheck') { ev.preventDefault(); return addLive(); }
   if (ev.target.id !== 'bet') return; ev.preventDefault();
   const v = view(sheet.p), p = v.p, price = parseInt($('#bp').value.replace('+', '')), units = parseFloat($('#bu').value);
   if (!(Math.abs(price) >= 100)) return toast('Enter odds like -110'); if (!(units > 0)) return toast('Enter how many units');
   bets.push({ id: p.i, date, player: p.p, k: p.k, m: p.m, side: v.side, line: p.l, price, units, book: price === v.best ? v.book : null, at: Date.now() });
   if (store.set('bets', bets)) { $('#sheet').close(); toast('Added to My bets'); }
 });
-document.addEventListener('input', (e) => { if (e.target.id === 'q') { F.q = e.target.value; shown = 40; drawList(); } });
+document.addEventListener('input', (e) => {
+  const fld = { ll: 'line', lo: 'odds', lu: 'units' }[e.target.id];
+  if (fld) { LV.form[fld] = e.target.value; return showCheck(); }
+  if (e.target.id === 'lq') { LV.q = e.target.value; LV.shown = 25; return drawLiveRows(); }
+  if (e.target.id === 'q') { F.q = e.target.value; shown = 40; drawList(); } });
 document.addEventListener('change', (e) => {
   const t = e.target, d = t.dataset;
   if (d.f) { F[d.f] = d.f === 'min' || d.f === 'odds' ? +t.value : t.value; shown = 40; const x = t.closest('.scroll').scrollLeft; drawProps(); document.querySelectorAll('.scroll')[1].scrollLeft = x; }
   else if (d.cfg) { const x = parseFloat(t.value.replace('+', '')); if (!(/Odds/.test(d.cfg) ? Math.abs(x) >= 100 : x > 0)) { t.value = cfg[d.cfg]; return toast('That value will not work'); } cfg[d.cfg] = x; if (store.set('cfg2', cfg)) toast('Saved'); }
   else if (d.book) { cfg.books = [...document.querySelectorAll('[data-book]:checked')].map((x) => x.dataset.book); if (store.set('cfg2', cfg)) toast('Saved'); }
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden || !day || $('#sheet').open || tab === 'more') return; if (day !== etNow()) { date = null; load(); } else if (!meta || Date.now() - Date.parse(meta.updated) > 18e5) load(); });
+document.addEventListener('visibilitychange', () => { if (tab === 'live') { if (!document.hidden) pollLive(true); return; } if (document.hidden || !day || $('#sheet').open || tab === 'more') return; if (day !== etNow()) { date = null; load(); } else if (!meta || Date.now() - Date.parse(meta.updated) > 18e5) load(); });
 load();

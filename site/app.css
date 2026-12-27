@@ -50,3 +50,8 @@ table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:11px 6px 
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .head .dim.sm{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 a{color:var(--go)}.steps{margin:10px 0;padding-left:22px}.steps li{margin:6px 0}.steps b{color:var(--ink)}
+.dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--line)}.dot.on{background:var(--go);box-shadow:0 0 0 4px var(--gobg)}
+.item>svg{flex:none;width:18px;height:18px;color:var(--dim)}.sub{padding:12px 14px;background:var(--bg);border-bottom:1px solid var(--line)}.sub .item{padding:11px 0}.sub .item>span:first-child{display:none}
+.verdict{margin-top:14px;border-radius:16px;padding:14px 16px;background:var(--fill)}.verdict b{display:block;font-size:22px;letter-spacing:-.02em}.verdict.go{background:var(--gobg)}.verdict.go b{color:var(--go)}.verdict.no{background:var(--nobg)}.verdict.no b{color:var(--no)}.verdict.wa{background:var(--wabg)}.verdict.wa b{color:var(--wa)}.verdict span{font-size:15px}
+.btn:disabled{opacity:.4}
+label input{color:var(--ink);font-weight:600;margin-top:4px}
