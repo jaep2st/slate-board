@@ -22,10 +22,11 @@ export function view(p, c = {}) {
     l5: hits(5), l10: hits(10), season: p.sn ? [p.sn[side], p.sn[0] + p.sn[1]] : [0, 0], streak: side ? -p.st : p.st };
 }
 
+/** Players whose past games are for neither team are skipped (tm is empty): often a feed mix-up or a fresh trade. */
 /** A pick needs history and price on its side: enough games, three books, and a price better than fair. */
 export function pickBest(views, c = {}, by = 'value', loose = false) {
   c = { ...DEFAULTS, ...c };
-  const ok = views.filter((v) => v.best != null && !v.p.fe && !v.p.alt && v.edge != null && v.edge >= 0.02 && v.ev >= 0.02 && v.p.n >= 8 && v.p.nb >= 3
+  const ok = views.filter((v) => v.best != null && v.p.tm && !v.p.fe && !v.p.alt && v.edge != null && v.edge >= 0.02 && v.ev >= 0.02 && v.p.n >= 8 && v.p.nb >= 3
     && v.p.inj == null && dec(v.best) >= dec(c.minOdds) && dec(v.best) <= dec(c.maxOdds)
     && v.priceEv < 0.15 // far better than every other book is usually a stale or wrong line
     && (loose ? v.priceEv <= 0 : v.priceEv > 0));
@@ -41,7 +42,7 @@ export function pickBest(views, c = {}, by = 'value', loose = false) {
 
 /** Longshots at +200 or longer: hit at least twice this season, and priced better than the estimate. */
 export function pickLong(views) {
-  const ok = views.filter((v) => v.best != null && dec(v.best) >= 3 && v.p.inj == null && v.p.n >= 5 && v.season[0] >= 2
+  const ok = views.filter((v) => v.best != null && v.p.tm && dec(v.best) >= 3 && v.p.inj == null && v.p.n >= 5 && v.season[0] >= 2
     && v.p.nb >= 2 && v.edge > 0 && v.ev > 0 && v.priceEv < 0.25).sort((a, b) => b.ev - a.ev);
   const players = new Set(), games = {}, out = [];
   for (const v of ok) {

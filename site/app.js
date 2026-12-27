@@ -9,7 +9,7 @@ const I = { best: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.700 19.40
 
 const etNow = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(Date.now() - 5 * 36e5)); // last night's slate stays up until 5am ET
 const am = (a) => (a == null ? '–' : (a > 0 ? '+' : '') + a), pct = (x, d = 0) => (x == null ? '–' : (x * 100).toFixed(d) + '%'), sg = (x, d = 1) => (x > 0 ? '+' : '') + (x * 100).toFixed(d) + '%';
-const myBooks = () => cfg.books || meta.defaultBooks, C = () => ({ ...cfg, books: myBooks() }), inGame = (p) => p.lv || board().ev[p.e]?.late === 'live', view = (p) => mkView(inGame(p) ? { ...p, q: null, f: null, fe: 0 } : p, board().ev[p.e]?.late ? { ...C(), books: Object.keys(meta.books) } : C()); // mid-game prices don't match full-game hit rates
+const myBooks = () => cfg.books || meta.defaultBooks, C = () => ({ ...cfg, books: myBooks() }), inGame = (p) => p.lv || board().ev[p.e]?.late === 'live', view = (p) => mkView(inGame(p) ? { ...p, q: null, f: null, fe: 0, alt: meta.thr?.[p.k]?.[p.m] ? 1 : p.alt } : p, board().ev[p.e]?.late ? { ...C(), books: Object.keys(meta.books) } : C()); // mid-game prices don't match full-game hit rates
 const yn = (k, m, l) => meta.thr?.[k]?.[m] === l + 0.5, sideName = (s, k, m, l) => (yn(k, m, l) ? (s ? 'No' : 'Yes') : s ? 'Under' : 'Over');
 const lab = (k, m) => meta.markets[k]?.[m] || m, low = (s) => (/^(Pts|Reb\+|Blk|RBI|Hits\+|\d)/.test(s) ? s : s[0].toLowerCase() + s.slice(1));
 const pickText = (m, k, s, l) => (yn(k, m, l) ? (s ? 'No ' + low(lab(k, m)) : lab(k, m)) : `${s ? 'Under' : 'Over'} ${l} ${low(lab(k, m))}`);
