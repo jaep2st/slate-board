@@ -253,9 +253,9 @@ async function espnFill(k) {
 const ORDER = { basketball_nba: 'basketball/nba', hockey_nhl: 'hockey/nhl' };
 async function espnOrders(k) {
   const base = `${process.env.ESPN_BASE || 'https://site.api.espn.com'}/apis/site/v2/sports/${ORDER[k]}`, grab = async (u) => { const r = await fetch(base + u, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(r.status); return r.json(); };
-  const last = (s) => norm(s).split(' ').pop(), pair = (h, a) => last(a) + '@' + last(h), near = new Set();
+  const last = (s) => norm(s).split(' ').pop(), same = (ours, full) => last(ours) === last(full) || norm(full).startsWith(norm(ours) + ' '), near = new Set(); // some teams come as just "Edmonton"
   for (const e of events(k)) { const d = etDate(e.t); if (d >= today && d <= addDays(today, 1)) { near.add(e.h); near.add(e.a); } }
-  if (!loadDb(k).names3) { loadDb(k).names3 = 1; for (const e of events(k)) if (!e.o) { delete e.eq; delete e.eo; } }
+  if (loadDb(k).names3 !== 2) { loadDb(k).names3 = 2; for (const e of events(k)) if (!e.o) { delete e.eq; delete e.eo; } }
   const need = events(k).filter((e) => e.p && !e.o && !e.dup && !e.x && (e.eo || 0) < 4 && !(e.eq && NOW - e.eq < 6 * H)).map((e) => [near.has(e.h) || near.has(e.a) ? 0 : 1, e])
     .sort((x, y) => x[0] - y[0] || (x[1].t < y[1].t ? 1 : -1)).slice(0, 220).map((x) => x[1]);
   let bad = 0, got = 0, i = 0; const pool = (fn) => Promise.all([1, 2, 3, 4].map(fn));
@@ -263,9 +263,8 @@ async function espnOrders(k) {
   await pool(async () => {
     while (n < dates.length && bad < 8) {
       const d = dates[n++];
-      try { const j = await grab(`/scoreboard?limit=200&dates=${d.replace(/-/g, '')}`), by = new Map();
-        for (const x of j.events || []) { const c = x.competitions[0].competitors, t = (h) => c.find((y) => y.homeAway === h).team.displayName; by.set(pair(t('home'), t('away')), x.id); }
-        for (const e of need) if (!e.es && etDate(e.t) === d) { const id = by.get(pair(e.h, e.a)); if (id) e.es = id; }
+      try { const j = await grab(`/scoreboard?limit=200&dates=${d.replace(/-/g, '')}`), gs = (j.events || []).map((x) => { const c = x.competitions[0].competitors, t = (h) => c.find((y) => y.homeAway === h).team.displayName; return [x.id, t('home'), t('away')]; });
+        for (const e of need) if (!e.es && etDate(e.t) === d) { const g = gs.filter((x) => same(e.h, x[1]) && same(e.a, x[2])); if (g.length === 1) e.es = g[0][0]; }
         await sleep(120);
       } catch { bad++; }
     }
