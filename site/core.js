@@ -1,6 +1,6 @@
 // Shared by the page and the updater, so the picks on screen are the picks that get graded.
 export const dec = (a) => (a > 0 ? 1 + a / 100 : 1 + 100 / -a);
-export const DEFAULTS = { minOdds: -200, maxOdds: 400, bankroll: 1000, unitPct: 1, kelly: 25, cap: 1 };
+export const DEFAULTS = { minOdds: -200, maxOdds: 400, bankroll: 1000, unitPct: 1, kelly: 25, cap: 0.5 };
 
 /** The better side of a prop, the best price at your books, and the stake. */
 export function view(p, c = {}) {
@@ -18,8 +18,10 @@ export function view(p, c = {}) {
   const kelly = ev > 0 ? ev / (dec(best) - 1) : 0;
   const cap = best != null && dec(best) >= 3 ? Math.min(c.cap, 0.25) : c.cap; // longshots lose often, so stakes stay small
   const units = edge > 0 ? Math.min(cap, Math.round((kelly * c.kelly) / c.unitPct * 20) / 20) : 0;
-  return { p, side, prob, fair, best, book, edge, ev, priceEv, kelly, units, need: best == null ? null : 1 / dec(best),
+  const v = { p, side, prob, fair, best, book, edge, ev, priceEv, kelly, units, need: best == null ? null : 1 / dec(best),
     l5: hits(5), l10: hits(10), season: p.sn ? [p.sn[side], p.sn[0] + p.sn[1]] : [0, 0], streak: side ? -p.st : p.st };
+  if (!isStrong(v)) v.units = Math.min(v.units, 0.25); // leans stay small
+  return v;
 }
 
 /** Players whose past games are for neither team are skipped (tm is empty): often a feed mix-up or a fresh trade. */
@@ -53,3 +55,9 @@ export function pickLong(views) {
   }
   return out;
 }
+
+/**
+ * Worth betting, or only a lean? Needs a real price advantage confirmed by several books, enough history,
+ * and a settled role. Everything else that passes the basic checks is a lean.
+ */
+export const isStrong = (v) => v.ev >= 0.05 && v.priceEv >= 0.015 && v.p.nb >= 4 && v.p.n >= 10 && !v.p.to && !(v.p.lu && v.p.lu[0] === 'bench') && !v.p.off;

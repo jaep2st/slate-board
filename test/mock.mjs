@@ -46,4 +46,4 @@ http.createServer((q, r) => {
     if (bi < 2 && !yes) for (const a of [1.6, 2.2]) out.push({ ...b, point: undefined, name: Math.ceil(line * a) + 1 + '+', line_type: 'milestone', price: a > 2 ? 900 : 320 });
     return out; })) })) })) })));
   send({}, 404);
-}).listen(8099);
+}).listen(+(process.env.PORT || 8099));

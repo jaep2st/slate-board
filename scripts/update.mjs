@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS } from './config.mjs';
-import { view, pickBest, pickLong } from '../site/core.js';
+import { view, pickBest, pickLong, isStrong } from '../site/core.js';
 import { etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, toMinutes, mainPlayers, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
@@ -19,6 +19,7 @@ const state = readJson(f('state.json'), { ids: {}, season: {}, odds: {}, inj: {}
 const notes = [];
 const SITE = 'https://jaep2st.github.io/slate-board/';
 const utcDay = iso(NOW).slice(0, 10); // the request limit resets at midnight UTC
+const etClock = (() => { const x = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(NOW).map((y) => [y.type, y.value])); return +x.hour + x.minute / 60; })();
 let used = 0, remaining = state.quota?.day === utcDay ? state.quota.left : (readJson(f('meta.json'), {}).updated || '').startsWith(utcDay) ? readJson(f('meta.json'), {}).remaining ?? 1000 : 1000, stop = null, nextSlot = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -94,7 +95,8 @@ async function refreshOdds(k, s) {
   if (!up.length && !missed.length) return;
   const soon = Math.min(NOW + 9 * 24 * H, ...up.map((e) => Date.parse(e.t))) - NOW, age = NOW - (state.odds[k] || 0);
   const every = soon < 3 * H ? 0.4 * H : soon < 14 * H ? 0.9 * H : 4 * H;
-  if (age < every * thrift() && !missed.length) return;
+  const night = etClock >= 20.6 && etClock < 22 && age > 1.4 * H && up.some((e) => etDate(e.t) === addDays(today, 1)); // one look at tomorrow's lines for the 9pm message
+  if (age < every * thrift() && !missed.length && !night) return;
   const params = { markets: Object.keys(s.markets).join(','), bookmakers: Object.keys(BOOKS).join(','), ...(missed.length ? { includePregameOnly: 'true' } : {}) };
   let rows;
   try { rows = list(await api(`/sports/${k}/odds`, params)); }
@@ -308,7 +310,8 @@ function buildBoards(active) {
     for (const [id, rows] of fresh[k] || []) {
       const e = ix.byId.get(id) || loadDb(k).ev[id], date = etDate(e.t), key = `${k}:${id}`;
       for (const d of dates) if (d !== date && boards[d].ev[key]) { delete boards[d].ev[key]; boards[d].props = boards[d].props.filter((p) => p.e !== key); } // game moved
-      const b = loadBoard(date), now = rows.map((r) => describe(r, k, e, ix)).filter((p) => !p.alt || p.sn?.[0]), ids = new Set(now.map((p) => p.i));
+      const b = loadBoard(date), now = rows.map((r) => describe(r, k, e, ix)).filter((p) => !p.alt || p.sn?.[0]), ids = new Set(now.map((p) => p.i)), was = new Map(b.props.filter((p) => p.nt).map((p) => [p.i, p.nt]));
+      for (const p of now) if (was.has(p.i)) p.nt = was.get(p.i);
       const old = b.props.filter((p) => !late[key] && p.e === key && !ids.has(p.i)).map((p) => ({ ...p, off: 1 })); // line taken down
       b.ev[key] = { k, h: e.h, a: e.a, t: e.t, hb: ix.abbr[e.h], ab: ix.abbr[e.a], ...(b.ev[key]?.f1 ? { f1: b.ev[key].f1, seen: b.ev[key].seen, fv: b.ev[key].fv } : {}), ...(late[key] ? { late: late[key], mix: 1 } : {}) };
       b.props = b.props.filter((p) => p.e !== key).concat(now, old);
@@ -339,11 +342,35 @@ function buildBoards(active) {
           p.res = v == null ? 'dnp' : v;
         }
       } else if (!fresh[k]?.has(e.id) && Date.parse(e.t) > NOW && mine.length) {
-        boards[d].props = boards[d].props.filter((p) => p.e !== key).concat(mine.map((p) => ({ ...p, ...describe({ pk: p.i.split(':').slice(2, -1).join(':'), player: p.p, pid: p.pid, mk: p.m, line: p.l, bk: p.bk, others: p.ol, fe: p.fe, alt: p.alt, fair: p.f == null ? null : { p: p.f, n: p.nb } }, k, e, ix), at: p.at, i: p.i })));
+        boards[d].props = boards[d].props.filter((p) => p.e !== key).concat(mine.map((p) => ({ ...p, ...describe({ pk: p.i.split(':').slice(2, -1).join(':'), player: p.p, pid: p.pid, mk: p.m, line: p.l, bk: p.bk, others: p.ol, fe: p.fe, alt: p.alt, fair: p.f == null ? null : { p: p.f, n: p.nb } }, k, e, ix), at: p.at, i: p.i, ...(p.nt ? { nt: p.nt } : {}) })));
       }
     }
   }
   return dates;
+}
+
+/** From 9pm, note tomorrow's price on every prop the board leans on, to learn whether betting early beats waiting. */
+function nightSnapshot() {
+  if (etClock < 21) return;
+  for (const p of boards[addDays(today, 1)].props) {
+    if (p.nt || p.off || p.fe || p.alt || p.lv || p.q == null || p.f == null || Math.abs(p.q - p.f) < 0.02 || NOW - Date.parse(p.at) > 3.5 * H) continue;
+    const v = view(p, { books: DEFAULT_BOOKS });
+    if (v.best != null) p.nt = [p.l, v.side, v.best];
+  }
+}
+/** Night price against the last price before the game, by sport: [props, better early, worse early, total gain where the line held, how many held]. */
+function gradeEarly(b) {
+  const out = {};
+  for (const p of b.props) {
+    if (!p.nt || p.off || p.lv || !(Date.parse(b.ev[p.e]?.t) <= NOW)) continue;
+    const [l, side, price] = p.nt, x = (out[SPORTS[p.k].name] ||= [0, 0, 0, 0, 0]);
+    const last = Math.max(0, ...DEFAULT_BOOKS.map((k) => p.bk[k]?.[side]).filter((y) => y != null).map(decimal));
+    if (p.l !== l) { x[0]++; if (p.l > l === !side) x[1]++; else x[2]++; continue; } // over 24.5 is better to hold than over 25.5
+    if (!last) continue;
+    const gain = decimal(price) / last - 1;
+    x[0]++; x[3] += gain; x[4]++; if (gain > 0.005) x[1]++; else if (gain < -0.005) x[2]++;
+  }
+  return out;
 }
 
 /** How the edges have done, by size. Uses the last price seen before the game. */
@@ -380,14 +407,15 @@ function gradeDay(b) {
 }
 
 /**
- * One phone message a day through the free ntfy app, only if a topic has been set up. Up to three picks and one longshot,
- * ranked by expected return so bigger payouts rise, plus how the last card did. No strong picks means no message.
- * Weekends from 11am ET, weekdays from 4:30pm, never after 9pm.
+ * One phone message a day through the free ntfy app, only if a topic has been set up. Up to three picks that are worth
+ * betting and one longshot, ranked by expected return, plus how the last card did. No strong picks means no message.
+ * Football posts early, so its picks go out at 9pm the night before. Other days wait for lines and lineups:
+ * weekends from 11am ET, weekdays from 4:30pm.
  */
 const TOPIC = (process.env.NTFY_TOPIC || '').trim();
 function cardPicks(b) {
-  const live = b.props.filter((p) => !p.off && !p.lv && !p.to && !(p.lu && p.lu[0] === 'bench') && Date.parse(b.ev[p.e]?.t) - NOW > 10 * 6e4 && NOW - Date.parse(p.at) < 3.5 * H).map((p) => view(p, { books: DEFAULT_BOOKS }));
-  const best = pickBest(live, {}).filter((v) => v.edge >= 0.04 && v.p.n >= 10 && v.units >= 0.25).sort((x, y) => y.ev - x.ev).slice(0, 3);
+  const live = b.props.filter((p) => !p.off && !p.lv && !p.to && Date.parse(b.ev[p.e]?.t) - NOW > 10 * 6e4 && NOW - Date.parse(p.at) < 3.5 * H).map((p) => view(p, { books: DEFAULT_BOOKS }));
+  const best = pickBest(live, {}).filter(isStrong).sort((x, y) => y.ev - x.ev).slice(0, 3);
   const who = new Set(best.map((v) => v.p.p)), long = pickLong(live).find((v) => !who.has(v.p.p) && v.p.n >= 10 && v.season[0] >= 3 && v.ev >= 0.15);
   return { best, long };
 }
@@ -401,29 +429,35 @@ function gradeCard(d) {
   }
   return out;
 }
+const cardDone = (d) => { const b = boards[d] || readJson(f('boards', d + '.json'), { props: [] }); return state.cards[d].every((c) => b.props.find((p) => p.i === c.i)?.res != null); };
 async function sendAlerts() {
   if (!TOPIC) return;
   const post = async (title, message) => {
     try { const r = await fetch(process.env.NTFY_BASE || 'https://ntfy.sh', { method: 'POST', body: JSON.stringify({ topic: TOPIC, title, message, click: SITE }), signal: AbortSignal.timeout(15000) }); return r.ok; } catch { return false; }
   };
-  const al = (state.alerts ||= {}); delete al.sent; delete al.count; delete al.day; state.cards ||= {};
+  const al = (state.alerts ||= {}); state.cards ||= {};
   if (!al.hello) { if (await post('Slate alerts are on', 'You will get one message a day with the best picks. Quiet days stay quiet.')) al.hello = 1; else { notes.push('Phone alerts are not going through. Check the NTFY_TOPIC secret.'); return; } }
-  if (state.cards[today]) return;
-  const et = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(NOW).map((x) => [x.type, x.value]));
-  const clock = +et.hour + et.minute / 60;
-  if (clock < (/Sat|Sun/.test(et.weekday) ? 11 : 16.5) || clock >= 21) return;
-  const { best, long } = cardPicks(boards[today]);
-  if (!best.length || (best.length < 2 && clock < 18)) return console.log(`Daily card: waiting, ${best.length} strong picks so far`);
+  if (al.msg === today) return; // one a day, always
+  const next = addDays(today, 1), football = (d) => active0.some((k) => k.startsWith('football') && events(k).some((e) => !e.dup && etDate(e.t) === d)), dow = new Date(today + 'T12:00:00Z').getUTCDay();
+  let slate;
+  if (etClock >= 21 && etClock < 23.5) { if (!state.cards[next]) slate = next; }
+  else if (etClock >= (dow % 6 === 0 ? 11 : 16.5) && etClock < 20.5 && !state.cards[today] && (football(today) || !football(next))) slate = today;
+  if (!slate) return;
+  const { best, long } = cardPicks(boards[slate]);
+  if (!best.length || (best.length < 2 && slate === today && etClock < 18)) return console.log(`Daily card for ${slate}: waiting, ${best.length} picks worth betting so far`);
   const name = (v) => { const m = SPORTS[v.p.k].markets[v.p.m]; return m.thr === v.p.l + 0.5 ? (v.side ? 'No ' : '') + m.label : `${v.side ? 'Under' : 'Over'} ${v.p.l} ${m.label}`; };
   const line = (v) => `${v.p.p}, ${name(v)}\n${v.best > 0 ? '+' : ''}${v.best} ${BOOKS[v.book].n}, ${Math.round(v.prob * 100)}% chance, needs ${Math.round(v.need * 100)}%`;
-  const last = Object.keys(state.cards).filter((d) => d < today).sort().pop(), g = last && gradeCard(last);
+  const last = Object.keys(state.cards).filter((d) => d < slate && cardDone(d)).sort().pop(), g = last && gradeCard(last);
   const text = best.map((v, i) => `${i + 1}. ${line(v)}`).concat(long ? [`Longshot: ${line(long)}`] : [], g?.[0] ? [`Last card: ${g[1]}-${g[0] - g[1]}, ${g[3] > 0 ? '+' : ''}${g[3].toFixed(1)}u at 1u each`] : []).join('\n\n');
-  if (!(await post(best.length === 1 ? "Today's best bet" : `Today's ${best.length} best bets`, text))) { notes.push("Today's phone alert did not go through."); return; }
-  state.cards[today] = [...best, ...(long ? [long] : [])].map((v) => ({ i: v.p.i, l: v.p.l, s: v.side, price: v.best, f: r3(v.fair) }));
+  const day = slate === today ? "Today's" : new Date(slate + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' }) + "'s";
+  if (!(await post(best.length === 1 ? `${day} best bet` : `${day} ${best.length} best bets`, text))) { notes.push('The daily phone message did not go through.'); return; }
+  al.msg = today;
+  state.cards[slate] = [...best, ...(long ? [long] : [])].map((v) => ({ i: v.p.i, l: v.p.l, s: v.side, price: v.best, f: r3(v.fair) }));
   for (const d in state.cards) if (d < addDays(today, -KEEP_DAYS)) delete state.cards[d];
-  console.log(`Daily card sent: ${best.length} picks${long ? ' and a longshot' : ''}`);
+  console.log(`Daily card sent for ${slate}: ${best.length} picks${long ? ' and a longshot' : ''}`);
 }
 
+let active0 = [];
 async function main() {
   if (!KEY) notes.push('Waiting for the PROPLINE_API_KEY secret to be added in GitHub.');
   const attempt = async (what, fn) => { try { await fn(); } catch (e) { const m = stop || `${what}: ${e.message}`; if (!notes.includes(m)) notes.push(m); console.error(what, e.message); } };
@@ -443,12 +477,14 @@ async function main() {
   }
   const report = readJson(f('report.json'), {});
   tune = learn(report);
+  active0 = active;
   const dates = buildBoards(active);
+  nightSnapshot();
   for (const d of dates) {
     const b = boards[d];
     if (!b.props.length) continue;
     save(f('boards', d + '.json'), b);
-    if (d <= today) { report[d] = gradeDay(b); if (state.cards?.[d]) report[d].card = gradeCard(d); }
+    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); if (state.cards?.[d]) report[d].card = gradeCard(d); }
   }
   save(f('report.json'), report);
   save(f('tune.json'), learn(report));
