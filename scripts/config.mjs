@@ -28,6 +28,8 @@ const FOOTBALL = {
   player_rush_reception_yds: S(['rushing_yards', 'receiving_yards'], 'Rush+Rec yards'),
   player_pass_rush_yds: S(['passing_yards', 'rushing_yards'], 'Pass+Rush yards', { need: 'passing_yards' }),
   player_anytime_td: S(['anytime_td'], 'Anytime TD', { thr: 1 }),
+  player_2plus_td: S(['rushing_tds', 'receiving_tds'], '2+ TDs', { thr: 2 }),
+  player_1st_td: S(['first_td'], 'First TD', { thr: 1 }),
   player_kicking_points: S(['kicking_points'], 'Kicking points', { need: 1 }),
   player_field_goals_made: S(['field_goals_made'], 'Field goals', { need: 1 }),
 };

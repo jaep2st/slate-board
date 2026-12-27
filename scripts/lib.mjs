@@ -164,10 +164,11 @@ export function buildIndex(events, sport) {
   const done = events.filter((e) => e.p && e.p.length).sort((x, y) => (x.t < y.t ? 1 : -1));
   const known = new Set();
   for (const e of done) for (const r of e.p) for (const k in r[3]) known.add(k);
-  const side = abbrTeams(done), logs = new Map(), allowed = {};
+  const side = abbrTeams(done), logs = new Map(), allowed = {}, abbr = {};
   const push = (k, g) => { if (!logs.has(k)) logs.set(k, []); logs.get(k).push(g); };
   for (const e of done) {
     const homeOf = side(e), sums = {};
+    for (const ab in homeOf) if (homeOf[ab] != null) abbr[homeOf[ab] ? e.h : e.a] ||= ab;
     for (const [pid, name, ab, s] of e.p) {
       const home = ab ? homeOf[ab] ?? null : null;
       const g = { id: e.id, t: e.t, home, team: home == null ? null : home ? e.h : e.a, opp: home == null ? null : home ? e.a : e.h, s };
@@ -191,7 +192,7 @@ export function buildIndex(events, sport) {
     const avg = list.reduce((s, x) => s + x[1], 0) / list.length;
     ranks[mk] = { avg, of: list.length, by: Object.fromEntries(list.map(([t, v], i) => [t, [i + 1, v]])) };
   }
-  return { logs, ranks, known, byId: new Map(events.map((e) => [e.id, e])) };
+  return { logs, ranks, known, abbr, byId: new Map(events.map((e) => [e.id, e])) };
 }
 
 /** Game log for a player, making sure a shared name belongs to one of today's two teams. */

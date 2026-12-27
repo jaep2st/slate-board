@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { SPORTS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS } from './config.mjs';
+import { view, pickBest } from '../site/core.js';
 import { etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
@@ -188,7 +189,7 @@ function buildBoards(active) {
       for (const d of dates) if (d !== date && boards[d].ev[key]) { delete boards[d].ev[key]; boards[d].props = boards[d].props.filter((p) => p.e !== key); } // game moved
       const b = loadBoard(date), now = rows.map((r) => describe(r, k, e, ix)), ids = new Set(now.map((p) => p.i));
       const old = b.props.filter((p) => p.e === key && !ids.has(p.i)).map((p) => ({ ...p, off: 1 })); // line taken down
-      b.ev[key] = { k, h: e.h, a: e.a, t: e.t };
+      b.ev[key] = { k, h: e.h, a: e.a, t: e.t, hb: ix.abbr[e.h], ab: ix.abbr[e.a] };
       b.props = b.props.filter((p) => p.e !== key).concat(now, old);
     }
     // Refresh history on props that are waiting for tip, and grade finished ones.
@@ -216,7 +217,7 @@ function buildBoards(active) {
 
 /** How the edges have done, by size. Uses the last price seen before the game. */
 function gradeDay(b) {
-  const out = { edge: {}, sport: {}, both: [0, 0, 0, 0] };
+  const out = { edge: {}, sport: {}, both: [0, 0, 0, 0], best: [0, 0, 0, 0] };
   const add = (o, k, win, fair, profit) => { const x = (o[k] ||= [0, 0, 0, 0]); x[0]++; x[1] += win; x[2] += fair; x[3] += profit; };
   for (const p of b.props) {
     if (typeof p.res !== 'number' || p.q == null || p.f == null || p.res === p.l || p.off) continue;
@@ -228,6 +229,12 @@ function gradeDay(b) {
     add(out.edge, bucket, win, fair, profit);
     if (edge >= 0.03) add(out.sport, SPORTS[p.k].name, win, fair, profit);
     if (edge >= 0.03 && fair * best > 1) { out.both[0]++; out.both[1] += win; out.both[2] += fair; out.both[3] += profit; }
+  }
+  // The five picks the Best bets screen would have shown, using the last prices before each game.
+  for (const v of pickBest(b.props.filter((p) => !p.off).map((p) => view(p, { books: DEFAULT_BOOKS })), {}).slice(0, 5)) {
+    if (typeof v.p.res !== 'number' || v.p.res === v.p.l) continue;
+    const win = v.p.res > v.p.l === !v.side ? 1 : 0;
+    out.best[0]++; out.best[1] += win; out.best[2] += v.fair; out.best[3] += win ? decimal(v.best) - 1 : -1;
   }
   return out;
 }
