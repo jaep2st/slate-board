@@ -176,7 +176,7 @@ test('boost finder: boosts profit only, legs from different games, best expected
   assert.equal(Ed.boostPlays({ ...b, ev: { ...b.ev, a: { ...ev, t: new Date(Date.now() - 1e3).toISOString() } } }, { book: 'draftkings', pct: 30, legs: 3, hi: 9 }).plays.length, 0);
 });
 
-import { hitList } from '../site/core.js';
+import { hitList, view } from '../site/core.js';
 test('hit rates: best rate first, longer odds break ties, one per player, green only when fair', () => {
   const g = (w) => Array.from({ length: 12 }, (_, i) => ['12-01', 'X', i < w || i > 9 ? 30 : 10, 1]), P = (n, w, over, x = {}) => soft({ i: n, p: n, g: g(w), bk: { draftkings: [over, -150] }, sn: [w, 10 - w, 0], ...x });
   const L = (o) => hitList([P('A', 9, -120), P('A', 7, 110, { i: 'A2', m: 'player_rebounds' }), P('B', 9, 105), P('C', 8, 130), P('D', 10, -300), P('E', 5, 200), P('F', 9, 100, { inj: ['Out'] })], { books: ['draftkings'], ...o }).map((v) => v.p.i);
@@ -191,4 +191,12 @@ test('longshots: big plays rank by hit rate times payout, needles pass every che
   const N = (xs) => needles(xs, o).map((x) => x.v.p.i);
   assert.deepEqual(N([P('A', 4, 340), P('C', 6, 155), P('D', 9, 125), P('G', 6, 160, { bk: { draftkings: [160, null], pinnacle: [185, null], fanduel: [170, null], betmgm: [170, null] } }), P('H', 6, 200, { inj: ['Out'] })]), ['D', 'C']);
   assert.deepEqual(N([P('S', 6, 200, { m: 'player_goals', l: 0.5 })]), []); assert.deepEqual(N([P('S', 6, 200, { m: 'player_goals' }), P('S', 2, 900, { i: 'sog', m: 'player_shots_on_goal', av: 3.4 })]), ['S']);
+});
+
+test('what to know: matchup and game flow count against, strong needs far more for than against', () => {
+  const g = (w) => Array.from({ length: 12 }, (_, i) => ['12-0' + (9 - Math.min(i, 8)), 'X', i < w ? 18 : 9, i % 2]), P = (x = {}) => soft({ k: 'football_nfl', i: 'football_nfl:1:x:player_rush_attempts', m: 'player_rush_attempts', tm: 'U', hm: false, l: 12.5, g: g(9), sn: [9, 3, 0], n: 12, av: 15.4, nb: 6, bk: { draftkings: [-105, -115], pinnacle: [-115, -105], fanduel: [-115, -105] }, op: { r: 4, of: 32, v: 22.9, avg: 27.1 }, sp: { h: [5, 6], a: [4, 6] }, inj: null, ...x });
+  const b = { ev: { g: { k: 'football_nfl', h: 'T', a: 'U', t: '2026-12-15T18:00:00Z' } }, lines: [{ e: 'g', m: 'spreads', l: -7, mn: 5 }, { e: 'g', m: 'totals', l: 50, mn: 5 }] }, V = (x) => view(P(x), { books: ['draftkings'], side: 0 }), F = (x) => Object.fromEntries(Ed.intel(b, V(x)).map((y) => [y[1], y]));
+  const a = F(); assert.equal(a.Matchup[0], -1); assert.ok(a.Matchup[2].includes('4th fewest')); assert.equal(a['Game flow'][0], -1); assert.ok(a['Game flow'][2].includes('7-point underdogs') && a['Game flow'][2].includes('21.5')); assert.equal(a['Recent form'][0], 1); assert.equal(a.Average[0], 1);
+  assert.equal(F({ inj: ['Questionable', 'Knee'] }).Injuries[0], -1); assert.equal(F({ op1: [14.5, -110, -110, 'draftkings'] })['Line movement'][0], -1);
+  const s = { op: { r: 30, of: 32, v: 31, avg: 27.1 }, tm: 'T', hm: true }; assert.ok(Ed.strongPlay(b, V(s))); assert.equal(Ed.strongPlay(b, V({ ...s, inj: ['Out'] })), null); assert.equal(Ed.strongPlay(b, V({ ...s, g: g(5) })), null);
 });

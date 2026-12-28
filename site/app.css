@@ -115,3 +115,7 @@ dialog{transition:transform .22s cubic-bezier(.2,.9,.3,1)}dialog.drag{transition
 .rate{flex:none!important;width:52px}.rate b{display:block;font-size:19px;line-height:1.2}.rate small{font-size:13px;color:var(--dim)}.hrow>span:nth-child(2){flex:1;min-width:0}.hrow .hit small b{font-size:13px;display:inline}
 /* Longshots */
 .typ{position:relative;display:inline-flex;align-items:center;gap:4px}.typ svg{width:16px;height:16px}.typ select{position:absolute;inset:0;opacity:0;font-size:16px;width:100%}.grp{font-size:14px;color:var(--dim);font-weight:600;margin:4px 0 8px}.hrow .m.wrap{white-space:normal;overflow:visible}.card+.grp{margin-top:16px}
+/* What to know */
+.strong{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:6px;background:var(--gobg);color:var(--go);font-size:12px;font-weight:700;line-height:1.5;vertical-align:2px}.pick>.strong{margin:8px 0 0;justify-self:start}.strongline{margin:-2px 0 10px}.strongline .strong{margin:0 6px 0 0}
+.know{list-style:none;margin:0 0 6px;padding:0}.know li{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.know li:last-child{border:0}.know li>svg{flex:none;width:18px;height:18px;margin-top:2px;stroke-width:3}.know .yes>svg{color:var(--go)}.know .nope>svg{color:var(--no)}.know li>i{flex:none;width:8px;height:8px;margin:8px 5px 0;border-radius:50%;background:var(--dim);opacity:.6}.know li b{display:block;font-size:15px}.know .dim{font-size:14px;line-height:1.4}
+.count[hidden]{display:none}button.leg{width:100%;text-align:left}

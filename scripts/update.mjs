@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS, PRIOR_FIRST } from './config.mjs';
 import { view, pickBest, pickLong, pickSteady, hitList, bigList, needles, pickLines, gradeLine, isStrong, gradePlay } from '../site/core.js';
 import { LIVE, price, toScore, gameState, sameGame, readSummary, nowOf, bestLive, bestRule, tallyLive } from '../site/live.js';
-import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge } from '../site/edge.js';
+import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList } from '../site/edge.js';
 import { oddsNeed, slowdown, etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
@@ -381,6 +381,7 @@ function buildBoards(active) {
       const b = loadBoard(date), now = rows.map((r) => describe(r, k, e, ix)).filter((p) => !p.alt || p.sn?.[0]), ids = new Set(now.map((p) => p.i)), was = new Map(b.props.filter((p) => p.nt).map((p) => [p.i, p.nt])), before = new Map(b.props.filter((p) => p.e === key).map((p) => [p.i, p]));
       for (const p of now) if (!p.alt && !p.fe && !p.lv && !late[key]) { const sl = slowSince(k, p, before.get(p.i)); if (sl) p.sl = sl; }
       for (const p of now) if (was.has(p.i)) p.nt = was.get(p.i);
+      for (const p of now) { const o = before.get(p.i); if (o?.op1) p.op1 = o.op1; else if (!p.lv && !p.alt && !p.fe && !late[key]) { const bk = DEFAULT_BOOKS.find((x) => p.bk[x]?.[0] != null && p.bk[x]?.[1] != null); if (bk) p.op1 = [p.l, ...p.bk[bk], bk]; } } // where it opened, to show line movement
       const old = b.props.filter((p) => !late[key] && p.e === key && !ids.has(p.i)).map((p) => ({ ...p, off: 1 })); // line taken down
       b.ev[key] = { k, h: e.h, a: e.a, t: e.t, hb: ix.abbr[e.h], ab: ix.abbr[e.a], ...(b.ev[key]?.f1 ? { f1: b.ev[key].f1, seen: b.ev[key].seen, fv: b.ev[key].fv } : {}), ...(late[key] ? { late: late[key], mix: 1 } : {}) };
       if (lagging[key]?.length) b.ev[key].lag = lagging[key]; b.props = b.props.filter((p) => p.e !== key).concat(now, old);
@@ -521,6 +522,18 @@ async function logLive(dates) {
   }
 }
 const p0 = (v) => v.p.to && v.p.k.startsWith('basketball'); // no basketball unders when a main teammate is out
+
+/** Write down each strong play the first time it shows on game day, at that price, then grade it. */
+function logStrong() {
+  const b = boards[today]; b.sp ||= [];
+  for (const { v, net } of strongList(b, upcoming(b).filter((p) => NOW - Date.parse(p.at) < H), { books: DEFAULT_BOOKS, steps: sig.steps, skip: isYes })) {
+    const p = v.p; if (b.sp.some((x) => x.e === p.e)) continue; // one a game, the first to show
+    b.sp.push({ i: p.i, e: p.e, who: p.p, s: v.side, l: p.l, price: v.best, bk: v.book, net });
+  }
+}
+function gradeStrong(b) {
+  const o = [0, 0, 0, 0]; for (const x of b.sp || []) { const res = b.props.find((p) => p.i === x.i)?.res; if (typeof res !== 'number' || res === x.l) continue; const w = res > x.l === !x.s; o[0]++; o[1] += w ? 1 : 0; o[2] += 1 / decimal(x.price); o[3] += w ? decimal(x.price) - 1 : -1; } return o;
+}
 
 /** Top 10 per sport on the Hit rates list, for each odds setting, at the last prices before each game. */
 function gradeHits(b) {
@@ -694,11 +707,12 @@ async function main() {
   logPlays(dates);
   await attempt('Live record', () => logLive(dates));
   lockNeedles();
+  logStrong();
   for (const d of dates) {
     const b = boards[d];
     if (!b.props.length && !b.lines?.length) continue;
     save(f('boards', d + '.json'), b);
-    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); report[d].hits = gradeHits(b); report[d].longs = gradeLong(b); report[d].live = tallyLive(b.lc || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
+    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); report[d].hits = gradeHits(b); report[d].strong = gradeStrong(b); report[d].longs = gradeLong(b); report[d].live = tallyLive(b.lc || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
   }
   save(f('report.json'), report);
   Object.assign(sig, judge(report)); save(f('signals.json'), sig);
