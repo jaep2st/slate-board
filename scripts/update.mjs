@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS, PRIOR_FIRST } from './config.mjs';
 import { view, pickBest, pickLong, pickSteady, pickLines, gradeLine, isStrong, bigPlays, gradePlay } from '../site/core.js';
 import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge } from '../site/edge.js';
-import { etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, learn, norm, decimal, r3 } from './lib.mjs';
+import { oddsNeed, slowdown, etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
 const BASE = process.env.PROPLINE_BASE || 'https://api.prop-line.com/v1';
@@ -57,8 +57,18 @@ const events = (k) => Object.values(loadDb(k).ev);
 const touched = new Set();
 
 const ids = (r) => ({ ...(r.home_team_key ? { hk: r.home_team_key } : {}), ...(r.away_team_key ? { ak: r.away_team_key } : {}), ...(r.espn_event_id ? { es: r.espn_event_id } : {}) });
-/** 1 when requests are plentiful, higher as they run short, so odds last until the reset. */
-const thrift = () => Math.min(8, Math.max(1, ((24 - (NOW % (24 * H)) / H) * 14) / Math.max(1, remaining)));
+/** Requests the odds will need until the reset at midnight UTC, going by the games actually coming up. */
+const starts = {};
+function needed() {
+  let n = 0; const end = (Math.floor(NOW / (24 * H)) + 1) * 24 * H;
+  for (const k of Object.keys(SPORTS)) {
+    const ts = (starts[k] ||= events(k).filter((e) => !e.dup).map((e) => Date.parse(e.t)).filter((x) => x > NOW && x < end + 40 * H).sort((a, b) => a - b));
+    for (let t = NOW; t < end; t += H / 6) { const x = ts.find((y) => y > t); if (x) n += oddsNeed((x - t) / H); }
+  }
+  return n;
+}
+/** 1 when requests are plentiful, higher as they run short, so odds last until the reset. The last 25 are kept for games starting soon. */
+const thrift = () => slowdown(needed(), remaining);
 async function refreshSchedule(k, s) {
   const d = loadDb(k), near = events(k).some((e) => Math.abs(Date.parse(e.t) - NOW) < 4 * 24 * H);
   const first = NOW - (state.season[k] || 0) > 22 * H || (near && !d.keyed);
@@ -82,7 +92,16 @@ async function refreshSchedule(k, s) {
   touched.add(k);
 }
 
+const FAST = 0.14 * H; // odds every 10 minutes once a game is within three hours
 const late = {}; // event key -> 'pre' or 'live' prices
+/* What each prop looked like about half an hour ago, so a slow book shows up even when the market drifts a little at a time. */
+const refs = {}, loadRef = (k) => (refs[k] ||= readJson(f('db', 'ref-' + k + '.json.gz'), {})), REF = 0.42 * H;
+function slowSince(k, now, last) {
+  const R = loadRef(k), old = R[now.i], ok = old && NOW - old.at < 3 * H, turn = !ok || NOW - old.at >= REF;
+  const sl = ok ? slowBooks({ ...old, sl: last?.sl }, now, k, now.m, DEFAULT_BOOKS, NOW, sig.steps, turn ? sig.speed : null) : null;
+  if (turn) R[now.i] = { at: NOW, l: now.l, bk: now.bk, ...(now.ol?.length ? { ol: now.ol } : {}) };
+  return sl;
+}
 const lagging = {}, ages = {};
 const freshL = {}; // sport -> Map(event id -> game lines)
 const fresh = {}; // sport -> Map(event id -> rows)
@@ -97,7 +116,7 @@ async function refreshOdds(k, s) {
   });
   if (!up.length && !missed.length) return;
   const soon = Math.min(NOW + 9 * 24 * H, ...up.map((e) => Date.parse(e.t))) - NOW, age = NOW - (state.odds[k] || 0);
-  const every = soon < 3 * H ? 0.4 * H : soon < 14 * H ? 0.9 * H : 4 * H;
+  const every = soon < 3 * H ? FAST : soon < 14 * H ? 0.9 * H : 4 * H;
   const night = etClock >= 20.6 && etClock < 22 && age > 1.4 * H && up.some((e) => etDate(e.t) === addDays(today, 1)); // one look at tomorrow's lines for the 9pm message
   if (age < every * thrift() && !missed.length && !night) return;
   const params = { markets: [...Object.keys(s.markets), 'h2h', 'spreads', 'totals'].join(','), // game lines ride along in the same request
@@ -152,7 +171,8 @@ async function refreshInjuries(k) {
 const lineups = readJson(f('lineups.json'), {});
 async function refreshLineups(k) {
   if (!['basketball_nba', 'football_nfl', 'hockey_nhl'].includes(k)) return;
-  if (!events(k).some((e) => { const t = Date.parse(e.t) - NOW; return t > 0 && t < 4 * H; })) return;
+  if (NOW - (state.lu?.[k] || 0) < 0.4 * H || !events(k).some((e) => { const t = Date.parse(e.t) - NOW; return t > 0 && t < 4 * H; })) return;
+  (state.lu ||= {})[k] = NOW;
   const r = await api(`/sports/${k}/lineups`);
   for (const id in lineups) if (!lineups[id].t || Date.parse(lineups[id].t) < NOW - 30 * H) delete lineups[id];
   for (const g of r.games || []) {
@@ -358,7 +378,7 @@ function buildBoards(active) {
       const e = ix.byId.get(id) || loadDb(k).ev[id], date = etDate(e.t), key = `${k}:${id}`;
       for (const d of dates) if (d !== date && boards[d].ev[key]) { delete boards[d].ev[key]; boards[d].props = boards[d].props.filter((p) => p.e !== key); } // game moved
       const b = loadBoard(date), now = rows.map((r) => describe(r, k, e, ix)).filter((p) => !p.alt || p.sn?.[0]), ids = new Set(now.map((p) => p.i)), was = new Map(b.props.filter((p) => p.nt).map((p) => [p.i, p.nt])), before = new Map(b.props.filter((p) => p.e === key).map((p) => [p.i, p]));
-      for (const p of now) { const o = before.get(p.i); if (o && !p.alt && !p.fe && !o.lv && !p.lv && NOW - Date.parse(o.at) < 3 * H) { const sl = slowBooks(o, p, k, p.m, DEFAULT_BOOKS, NOW, sig.steps, sig.speed); if (sl) p.sl = sl; } }
+      for (const p of now) if (!p.alt && !p.fe && !p.lv && !late[key]) { const sl = slowSince(k, p, before.get(p.i)); if (sl) p.sl = sl; }
       for (const p of now) if (was.has(p.i)) p.nt = was.get(p.i);
       const old = b.props.filter((p) => !late[key] && p.e === key && !ids.has(p.i)).map((p) => ({ ...p, off: 1 })); // line taken down
       b.ev[key] = { k, h: e.h, a: e.a, t: e.t, hb: ix.abbr[e.h], ab: ix.abbr[e.a], ...(b.ev[key]?.f1 ? { f1: b.ev[key].f1, seen: b.ev[key].seen, fv: b.ev[key].fv } : {}), ...(late[key] ? { late: late[key], mix: 1 } : {}) };
@@ -370,7 +390,7 @@ function buildBoards(active) {
       const before = new Map((b.lines || []).filter((x) => x.e === key).map((x) => [x.i, x]));
       b.lines = (b.lines || []).filter((x) => x.e !== key).concat(rows.map((x) => {
         const y = { i: `gl:${key}:${x.m}:${x.l}`, e: key, ...x, at: iso(NOW) }, o = before.get(y.i), two = Object.values(y.bk).every((z) => z.length < 3);
-        const sl = o && two && NOW - Date.parse(o.at) < 3 * H ? slowBooks(o, y, k, y.m, DEFAULT_BOOKS, NOW, sig.steps, sig.speed) : null; if (sl) y.sl = sl; return y; }));
+        const sl = two ? slowSince(k, y, o) : null; if (sl) y.sl = sl; return y; }));
       if (lagging[key]?.length) b.ev[key].lag = lagging[key];
     }
     // Refresh history on props that are waiting for tip, and grade finished ones.
@@ -609,13 +629,13 @@ async function main() {
   let active = [];
   if (KEY) {
     for (const [k, s] of Object.entries(SPORTS)) await attempt(s.name + ' schedule', () => refreshSchedule(k, s));
+    for (const k in starts) delete starts[k]; // the schedule may have just changed
     active = Object.keys(SPORTS).filter((k) => events(k).some((e) => Math.abs(Date.parse(e.t) - NOW) < 4.5 * 24 * H));
     for (const k of active) { await attempt(SPORTS[k].name + ' odds', () => refreshOdds(k, SPORTS[k])); if (fresh[k]?.size) { await attempt(SPORTS[k].name + ' injuries', () => refreshInjuries(k)); await attempt(SPORTS[k].name + ' lineups', () => refreshLineups(k)); } }
     for (const k of active) if (ESPN[k]) await attempt(SPORTS[k].name + ' box scores', async () => { await espnFill(k); await espnLive(k); });
     for (const k of active) if (ORDER[k]) await attempt(SPORTS[k].name + ' first scorers', () => espnOrders(k));
     // Keep enough requests for the rest of the day's odds, spend what is left on box scores.
-    const hoursLeft = 24 - (NOW % (24 * H)) / H;
-    const budget = Math.min(450, Math.max(0, remaining - Math.ceil(hoursLeft * 14) - 10));
+    const budget = Math.min(150, Math.max(0, Math.floor(remaining - needed() * 1.2 - 60)));
     const q = boxQueue(active).slice(0, budget), keep = Object.fromEntries(active.map((k) => [k, statKeys(SPORTS[k])]));
     let i = 0;
     await Promise.all([1, 2, 3, 4].map(async () => { while (i < q.length && !stop) { const x = q[i++]; await attempt('Box scores', () => (x.plays ? fetchPlays(x.k, x.e) : fetchBox(x.k, x.e, keep[x.k]))); } }));
@@ -642,6 +662,7 @@ async function main() {
   save(f('lineups.json'), lineups);
   await sendAlerts();
   for (const k of touched) save(f('db', k + '.json.gz'), loadDb(k));
+  for (const k in refs) { for (const i in refs[k]) if (NOW - refs[k][i].at > 3 * H) delete refs[k][i]; save(f('db', 'ref-' + k + '.json.gz'), refs[k]); }
   save(f('injuries.json'), injuries);
   state.quota = { day: utcDay, left: remaining };
   save(f('state.json'), state);
@@ -649,13 +670,13 @@ async function main() {
   for (const d of have) if (d < addDays(today, -KEEP_DAYS)) fs.rmSync(f('boards', d + '.json'));
   const wait = active.length ? boxQueue(active).filter((x) => x.pr < 40).length : 0;
   save(f('meta.json'), {
-    updated: iso(NOW), notes, remaining, backlog: wait, dates: have.filter((d) => d >= addDays(today, -KEEP_DAYS)),
+    updated: iso(NOW), notes, remaining, need: Math.round(needed()), fast: active.some((k) => events(k).some((e) => { const x = Date.parse(e.t) - NOW; return !e.dup && x > 0 && x < 3.1 * H; })) && thrift() < 2, backlog: wait, dates: have.filter((d) => d >= addDays(today, -KEEP_DAYS)),
     books: Object.fromEntries(Object.entries(BOOKS).map(([k, b]) => [k, b.n])), defaultBooks: DEFAULT_BOOKS,
     sports: Object.fromEntries(Object.entries(SPORTS).map(([k, s]) => [k, s.name])),
     thr: Object.fromEntries(Object.entries(SPORTS).map(([k, s]) => [k, Object.fromEntries(Object.entries(s.markets).filter(([, x]) => x.thr && !x.as).map(([m, x]) => [m, x.thr]))])),
     markets: Object.fromEntries(Object.entries(SPORTS).map(([k, s]) => [k, Object.fromEntries(Object.entries(s.markets).map(([m, x]) => [m, x.label]))])),
   });
-  console.log(`Done. ${used} requests, ${remaining} left today, ${wait} box scores still to collect.`, notes);
+  console.log(`Done. ${used} requests, ${remaining} left today, odds need about ${Math.round(needed())} until the reset, ${wait} box scores still to collect.`, notes);
   if (stop && /key/.test(stop)) process.exitCode = 1;
 }
 await main();

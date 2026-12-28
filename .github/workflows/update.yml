@@ -3,6 +3,7 @@ on:
   schedule:
     - cron: '4,19,34,49 * * * *' # extra slots, because GitHub sometimes skips some
   workflow_dispatch:
+    inputs: { loop: { description: 'Test the 10 minute rounds even with no game coming up', default: '' } }
   push:
     branches: [main]
 permissions:
@@ -14,7 +15,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,40 +31,25 @@ jobs:
         run: |
           last=$(node -p "Date.parse(JSON.parse(require('fs').readFileSync('out/data/meta.json')).updated)" 2>/dev/null || echo 0)
           if [ $(( $(date +%s%3N) - last )) -lt 1500000 ]; then echo "SKIP=1" >> "$GITHUB_ENV"; echo "Updated under 25 minutes ago"; fi
-      - name: Update
+      - name: Set the timer for the next update
+        env: { GH_TOKEN: '${{ github.token }}', R: '${{ github.repository }}' }
+        run: sh scripts/next.sh
+      - name: Update and publish
         if: env.SKIP != '1'
         id: update
-        continue-on-error: true
         env:
           PROPLINE_API_KEY: ${{ secrets.PROPLINE_API_KEY }}
           DATA_DIR: out/data
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-        run: node scripts/update.mjs
-      - name: Publish
-        if: env.SKIP != '1'
-        run: |
-          cp -r site/. out/
-          touch out/.nojekyll
-          V=$(git rev-parse --short=12 HEAD); echo "$V" > out/version.txt # new file names each version, so phones never mix old and new
-          sed -i "s/app\.js\"/app.js?v=$V\"/; s/app\.css\"/app.css?v=$V\"/" out/index.html
-          sed -i "s#'\./live\.js'#'./live.js?v=$V'#; s#'\./core\.js'#'./core.js?v=$V'#; s/^const BUILD = 'dev'/const BUILD = '$V'/" out/app.js
-          sed -i "s#'\./edge\.js'#'./edge.js?v=$V'#" out/app.js; sed -i "s#'\./core\.js'#'./core.js?v=$V'#" out/edge.js
-          cd out
-          git init -q -b gh-pages
-          git config user.name "props-board"
-          git config user.email "actions@users.noreply.github.com"
-          git add -A
-          git commit -qm "Board update"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+          LOOP: ${{ inputs.loop }}
+        run: bash scripts/run.sh
       - name: Keep the schedule switched on
+        if: always()
         env: { GH_TOKEN: '${{ github.token }}' }
         run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/update.yml/enable"
-      - name: Set up the next update
+      - name: Make sure the next update is set
         if: always()
         env: { GH_TOKEN: '${{ github.token }}', R: '${{ github.repository }}' }
-        run: |
-          going=$(gh api "repos/$R/actions/workflows/timer.yml/runs?per_page=5" --jq '[.workflow_runs[] | select(.status != "completed")] | length')
-          if [ "$going" = 0 ]; then gh api -X POST "repos/$R/actions/workflows/timer.yml/dispatches" -f ref=main; echo "Next update set"; else echo "Already set"; fi
-      - name: Report a failed update
-        if: steps.update.outcome == 'failure'
-        run: exit 1
+        run: sh scripts/next.sh

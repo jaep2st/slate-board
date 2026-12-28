@@ -8,6 +8,11 @@ const etFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' })
 export const etDate = (t) => etFmt.format(new Date(t));
 export const addDays = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 
+/** Requests one sport needs per 10 minutes, by hours until its next game: odds, plus lineups and injuries. */
+export const oddsNeed = (h) => (h < 3 ? 1.5 : h < 14 ? 0.3 : 0.05);
+/** How much to stretch the time between checks so the day's requests can't run out. */
+export const slowdown = (need, left) => Math.max(1, Math.min(60, need / Math.max(1, left - 25)));
+
 export const implied = (a) => (a > 0 ? 100 / (a + 100) : -a / (-a + 100));
 export const decimal = (a) => (a > 0 ? 1 + a / 100 : 1 + 100 / -a);
 const okPrice = (a) => Number.isFinite(a) && Math.abs(a) >= 100;

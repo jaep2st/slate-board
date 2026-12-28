@@ -155,3 +155,12 @@ test('closing price grades the pick, and steady losers are held back', () => {
   assert.ok(Math.abs(Ed.closing(b, x) - 0.05) < 0.012);
   const j = Ed.judge({ a: { plays: { num: [120, -3.6, 0.3, 30, 120, 55, -9], price: [40, -3, 0.5, 5, 40, 15, -9] } } }); assert.equal(j.kinds.num.off, 1); assert.equal(j.kinds.price.off, undefined);
 });
+
+import { slowdown, oddsNeed } from '../scripts/lib.mjs';
+test('a very heavy day slows down instead of running out', () => {
+  for (const sports of [3, 8, 12, 14]) { // every sport with a game always about to start, all day long: far worse than any real slate
+    let left = 1000; const last = Array(sports).fill(-1e9);
+    for (let m = 0; m < 1440; m += 10) for (let s = 0; s < sports; s++) { const need = sports * oddsNeed(1) * ((1440 - m) / 10); if (m - last[s] >= 8.4 * slowdown(need, left)) { last[s] = m; left -= 1.5; } }
+    assert.ok(left >= 0, `${sports} sports left ${left}`);
+  }
+});
