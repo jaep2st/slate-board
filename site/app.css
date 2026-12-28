@@ -67,3 +67,5 @@ label input{color:var(--ink);font-weight:600;margin-top:4px}
 .item .l b{font-weight:700}.item .hit b{white-space:nowrap}
 .live{border-bottom:1px solid var(--line);padding-bottom:12px}.live:last-child{border:0}.live .item{border:0;padding-bottom:4px}.live .more{padding:0 14px 0 70px;font-size:14px}.live .more p{margin:0}.live .more p.dim{font-size:13px}
 .ask{display:flex;align-items:center;gap:10px;margin:6px 0;flex-wrap:wrap}.ask input:not([type=checkbox]){width:76px;min-height:44px;padding:8px 10px;background:var(--bg);font-weight:600;text-align:center}.ask label{color:var(--dim)}.ask b.go{color:var(--go)}.ask b.no{color:var(--no)}.ask b.wa{color:var(--wa,#e8b04b)}
+.snipe .big{display:block;font-size:18px;font-weight:700;color:var(--go);line-height:1.25;margin:1px 0}.snipe .ask{margin:8px 0 0}.snipe .say{min-height:24px;margin-top:6px;font-size:16px}.say b.go{color:var(--go)}.say b.no{color:var(--no)}.say b.wa{color:var(--wa)}
+.snipe .say:empty{display:none}
