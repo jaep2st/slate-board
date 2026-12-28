@@ -453,9 +453,9 @@ const SCORES = { basketball_nba: 'basketball/nba', football_nfl: 'football/nfl',
 async function teamForm(dates) {
   const file = f('db', 'scores.json.gz'), S = readJson(file, {}); let asked = 0, bad = 0;
   const base = `${process.env.ESPN_BASE || 'https://site.api.espn.com'}/apis/site/v2/sports/`;
-  const pull = async (k, from, to) => {
-    const [p, q = ''] = SCORES[k].split('&'), D = (x) => x.replace(/-/g, ''); asked++;
-    const r = await fetch(`${base}${p}/scoreboard?limit=1000&dates=${D(from)}${to > from ? '-' + D(to) : ''}${q ? '&' + q : ''}`, { signal: AbortSignal.timeout(25000) }); if (!r.ok) throw new Error(r.status);
+  const pull = async (k, day) => { // one day at a time: ESPN turns down date ranges
+    const [p, q = ''] = SCORES[k].split('&'), ymd = day.replace(/-/g, ''); asked++;
+    const r = await fetch(`${base}${p}/scoreboard?limit=200&dates=${ymd}${q ? '&' + q : ''}`, { signal: AbortSignal.timeout(25000) }); if (!r.ok) throw new Error(r.status);
     for (const e of (await r.json()).events || []) {
       const c = e.competitions?.[0]; if (!c || !(c.status || e.status)?.type?.completed || e.season?.type === 1) continue;
       const t = (h) => c.competitors.find((x) => x.homeAway === h), h = t('home'), a = t('away'); if (!h?.team || !a?.team || h.score == null || a.score == null) continue;
@@ -466,11 +466,10 @@ async function teamForm(dates) {
   };
   const ks = active0.filter((k) => SCORES[k]);
   for (const k of ks) {
-    S[k] ||= { g: {}, tm: {}, to: null }; const start = seasonStart(SPORTS[k]), yd = addDays(today, -1);
-    const jobs = []; let d = S[k].to && S[k].to >= start ? S[k].to : start; while (d < addDays(yd, -1)) { jobs.push([d, addDays(d, 6) < yd ? addDays(d, 6) : yd]); d = addDays(d, 7); }
-    let i = 0, ok = true; await Promise.all([1, 2, 3, 4].map(async () => { while (i < jobs.length && bad < 6) { const [x, y] = jobs[i++]; try { await pull(k, x, y); await sleep(100); } catch (e) { bad++; ok = false; if (bad === 1) console.error('scores', k, x, e.message); } } }));
-    if (ok && bad < 6) S[k].to = addDays(yd, -1);
-    try { await pull(k, addDays(today, -2), today); } catch (e) { bad++; console.error('scores', k, e.message); }
+    S[k] ||= { g: {}, tm: {} }; S[k].days ||= {}; const start = seasonStart(SPORTS[k]), days = [];
+    for (let d = today; d >= start && days.length < 45; d = addDays(d, -1)) if (!S[k].days[d]) days.push(d); // newest first; older days fill in over the next few runs
+    let i = 0, off = 0; await Promise.all([1, 2, 3, 4].map(async () => { while (i < days.length && off < 4) { const d = days[i++]; try { await pull(k, d); if (d < addDays(today, -1)) S[k].days[d] = 1; await sleep(60); } catch (e) { off++; bad++; if (off === 1) console.error('scores', k, d, e.message); } } }));
+    for (const d in S[k].days) if (d < start) delete S[k].days[d];
     for (const id in S[k].g) if (S[k].g[id][0] < start) delete S[k].g[id];
     // find our teams in ESPN's list
     const T = Object.entries(S[k].tm), pro = /nba|nfl|nhl|mlb|wnba/.test(k), one = (xs) => (xs.length === 1 ? xs[0][0] : null), last = (s) => norm(s).split(' ').pop(), memo = {};
