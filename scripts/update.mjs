@@ -122,7 +122,8 @@ async function refreshOdds(k, s) {
     d.ev[id] ||= { id, t: iso(t), h: d.nm?.[ev.home_team_key] || ev.home_team, a: d.nm?.[ev.away_team_key] || ev.away_team, ...ids(ev) };
     d.ev[id].t = iso(t);
     // A book whose newest price here is much older than everyone else's is lagging in the feed, not at the window.
-    const upd = (ev.bookmakers || []).map((b) => [b.key, Math.max(0, ...(b.markets || []).flatMap((m) => [m.last_update, ...(m.outcomes || []).map((o) => o.last_seen_at)]).map((x) => Date.parse(x) || 0))]).filter((x) => x[1]), ts = upd.map((x) => x[1]).sort((x, y) => x - y), mid = ts[ts.length >> 1];
+    if (!ages.seen) { const b = ev.bookmakers?.[0], m = b?.markets?.[0]; Object.defineProperty(ages, 'seen', { value: 1 }); console.log('Feed fields:', JSON.stringify({ book: Object.keys(b || {}), market: Object.keys(m || {}), outcome: m?.outcomes?.[0] })); }
+    const upd = (ev.bookmakers || []).map((b) => [b.key, Math.max(0, Date.parse(b.last_update) || 0, ...(b.markets || []).flatMap((m) => [m.last_update, ...(m.outcomes || []).map((o) => o.last_seen_at)]).map((x) => Date.parse(x) || 0))]).filter((x) => x[1]), ts = upd.map((x) => x[1]).sort((x, y) => x - y), mid = ts[ts.length >> 1];
     lagging[k + ':' + id] = upd.filter((x) => mid - x[1] > 36e5).map((x) => x[0]); for (const [b, x] of upd) (ages[b] ||= []).push((NOW - x) / 6e4);
     const gl = readLines(ev, NOW, k.startsWith('soccer')); if (gl.length) freshL[k].set(id, gl);
     const r = readEvent(ev, s, NOW);
