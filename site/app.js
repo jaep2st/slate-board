@@ -1,10 +1,10 @@
 import { LIVE, chance, meanFrom, price, gameState, sameGame, readSummary, warnings, plain } from './live.js';
-import { dec, view as mkView, pickBest, pickLong, isStrong, bigPlays, gradePlay, DEFAULTS } from './core.js';
+import { dec, view as mkView, pickBest, pickLong, pickSteady, isStrong, bigPlays, gradePlay, DEFAULTS } from './core.js';
 const $ = (q) => document.querySelector(q), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt()};`);
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('slate.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('slate.' + k, JSON.stringify(v)); return true; } catch { toast('This browser is blocking saved data'); return false; } } };
 const cfg = { liveCap: 2, ...DEFAULTS, ...store.get('cfg2', {}) };
 let bets = store.get('bets', []), meta = null, report = {}, tune = {}, tab = 'best', date = null, shown = 40, sheet = null, jumped = false, day = null;
-const boards = {}, F = { by: 'value', sport: 'all', q: '', n: 'l10', min: 0, market: '', game: '', odds: 0, lm: '', sort: 'edge' };
+const boards = {}, F = { by: 'steady', sport: 'all', q: '', n: 'l10', min: 0, market: '', game: '', odds: 0, lm: '', sort: 'edge' };
 const ico = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const I = { live: '<circle cx="12" cy="12" r="2.5"/><path d="M7.5 16.5a6.4 6.4 0 010-9M16.5 7.5a6.4 6.4 0 010 9M4.7 19.3a10.3 10.3 0 010-14.6M19.3 4.7a10.3 10.3 0 010 14.6"/>', best: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.700 19.400l1.200-6L3.400 9.300l6-.7z"/>', props: '<path d="M5 20V11M12 20V4M19 20v-6"/>', bets: '<path d="M5 4h14v16l-3.500-2-3.500 2-3.500-2L5 20zM9 9h6M9 13h4"/>', more: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>', l: '<path d="M15 5l-7 7 7 7"/>', r: '<path d="M9 5l7 7-7 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', d: '<path d="M6 9l6 6 6-6"/>', s: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.500-4.500"/>' };
 
@@ -49,7 +49,7 @@ const lacks = (v) => (v.p.to ? 'a main teammate is out' : v.p.nb < 4 ? `only ${v
 function pickCard(v, b) {
   const e = b.ev[v.p.e];
   return `<article class="card"><button class="pick" data-open="${esc(v.p.i)}"><span class="head">${av(v.p, e)}<span><span class="name">${esc(v.p.p)}</span><span class="dim sm">${esc(meta.sports[v.p.k])} · ${game(e)} · ${when(e)}</span></span><span class="odds"><b class="num">${am(v.best)}</b><small>${esc(meta.books[v.book])}</small></span></span>
-  <span class="bet">${esc(pickText(v.p.m, v.p.k, v.side, v.p.l))}</span>${meter(v)}<span class="why">${esc(why(v))}${v.priceEv > 0 && !v.p.fe && !v.p.alt && !isStrong(v) && lacks(v) ? ` <b>Lean only: ${esc(lacks(v))}.</b>` : ''}</span>${resTag(v.p, v.side)}${stale(v, e)}${roleTags(v.p)}${v.edge != null ? `<span class="tag g">${sg(v.edge)} edge</span>` : ''}${v.units >= 0.05 ? `<span class="tag">Stake ${v.units.toFixed(2)}u</span>` : ''}</button></article>`;
+  <span class="bet">${esc(pickText(v.p.m, v.p.k, v.side, v.p.l))}</span>${meter(v)}<span class="why">${esc(why(v))}${v.priceEv > 0 && !v.steady && !v.p.fe && !v.p.alt && !isStrong(v) && lacks(v) ? ` <b>Lean only: ${esc(lacks(v))}.</b>` : ''}</span>${resTag(v.p, v.side)}${stale(v, e)}${roleTags(v.p)}${v.edge != null ? `<span class="tag g">${sg(v.edge)} edge</span>` : ''}${v.units >= 0.05 ? `<span class="tag">Stake ${v.units.toFixed(2)}u</span>` : ''}</button></article>`;
 }
 const chips = (b) => { const s = [...new Set(b.props.map((p) => p.k))]; return `<div class="scroll">${[['all', 'All sports'], ...s.map((k) => [k, meta.sports[k]])].map(([k, n]) => `<button class="chip" data-sport="${k}" aria-pressed="${F.sport === k}">${esc(n)}</button>`).join('')}</div>`; };
 const seg = (key, cur, xs) => `<div class="seg">${xs.map(([k, n]) => `<button data-${key}="${k}" aria-pressed="${cur === k}">${n}</button>`).join('')}</div>`;
@@ -85,9 +85,18 @@ function drawLong(head, b) {
     (all.length ? `<button class="btn alt" data-act="long">See all ${f.length.toLocaleString()} longshots</button>` : '') + (past.length ? `<h2>${date === etNow() ? 'Already started' : 'How they did'}</h2>${past.map((v) => pickCard(v, b)).join('')}` : '') +
     (r[0] ? `<h2>Track record</h2><div class="card stats"><div><b class="num">${r[1]}-${r[0] - r[1]}</b>Top 10 each day</div><div><b class="num">${pct(r[1] / r[0])}</b>Hit rate</div><div><b class="num ${r[3] >= 0 ? 'go' : 'no'}">${r[3] > 0 ? '+' : ''}${r[3].toFixed(1)}u</b>At 1u each</div></div>` : '');
 }
+function drawSteady(head, b) {
+  const all = b.props.filter((p) => !p.off && (F.sport === 'all' || p.k === F.sport)).map((p) => view(p)), go = (v) => begun(b.ev[v.p.e]) || b.ev[v.p.e].st, top = pickSteady(all.filter((v) => !go(v))).slice(0, 5), past = pickSteady(all.filter(go)).slice(0, 5);
+  const r = Object.values(report).reduce((a, d) => a.map((x, i) => x + (d.steady?.[i] || 0)), [0, 0, 0, 0]);
+  $('#main').innerHTML = head + `<h2 style="margin-top:6px">Steady bets</h2><p class="dim sm" style="margin-bottom:10px">From -180 to +110, up to five at a time. Bet the same amount on each. At these odds you need to win about 53% to come out ahead.</p>` +
+    (top.length ? top.map((v) => pickCard(v, b)).join('') : `<div class="card">${empty(b.props.length ? 'No steady bets right now' : 'No props yet', b.props.length ? 'Nothing in this range has a big enough edge. Check again closer to game time.' : 'Lines show up here as the books post them.')}</div>`) +
+    (past.length ? `<h2>${date === etNow() ? 'Already started' : 'How they did'}</h2>${past.map((v) => pickCard(v, b)).join('')}` : '') +
+    (r[0] ? `<h2>Track record</h2><div class="card stats"><div><b class="num">${r[1]}-${r[0] - r[1]}</b>Top 5 each day</div><div><b class="num">${pct(r[1] / r[0])}</b>Hit rate</div><div><b class="num ${r[3] >= 0 ? 'go' : 'no'}">${r[3] > 0 ? '+' : ''}${r[3].toFixed(1)}u</b>At 1u each</div></div><p class="dim sm" style="margin-top:10px">${r[0] < 100 ? 'Too few to judge yet. Wait for about 100.' : ''}</p>` : '');
+}
 function drawBest() {
-  const b = board(), head = notes() + seg('by', F.by, [['value', 'Best value'], ['likely', 'Most likely'], ['long', 'Longshots']]) + chips(b);
+  const b = board(), head = notes() + seg('by', F.by, [['steady', 'Steady'], ['value', 'Value'], ['likely', 'Likely'], ['long', 'Longshots']]) + chips(b);
   if (F.by === 'long') return drawLong(head, b);
+  if (F.by === 'steady') return drawSteady(head, b);
   const all = b.props.filter((p) => !p.off && (F.sport === 'all' || p.k === F.sport)).map((p) => view(p)), go = (v) => begun(b.ev[v.p.e]) || b.ev[v.p.e].st;
   const next = all.filter((v) => !go(v)), top = pickBest(next, C(), F.by).slice(0, 8), past = pickBest(all.filter(go), C(), F.by).slice(0, 8), strong = top.filter(isStrong), leans = top.filter((v) => !isStrong(v)), later = meta.dates.find((d) => d > date), near = top.length || !next.length ? [] : pickBest(next, C(), F.by, true).slice(0, 3);
   const r = Object.values(report).reduce((a, d) => a.map((x, i) => x + (d.best?.[i] || 0)), [0, 0, 0, 0]);
@@ -199,7 +208,7 @@ function learned() {
 }
 function drawMore() {
   const E = {}, S = {}, add = (o, k, x) => { o[k] ??= [0, 0, 0, 0]; x.forEach((n, i) => (o[k][i] += n)); };
-  for (const d of Object.values(report)) { for (const k in d.edge) add(E, k, d.edge[k]); for (const k in d.sport) add(S, k, d.sport[k]); if (d.both[0]) add(S, 'Price agrees too', d.both); if (d.best?.[0]) add(S, 'Top 5 each day', d.best); if (d.long?.[0]) add(S, 'Top 10 longshots', d.long); if (d.card?.[0]) add(S, 'Your daily alerts', d.card); if (d.big?.single) add(S, 'Big plays', d.big.single); if (d.big?.parlay) add(S, 'Parlays', d.big.parlay); }
+  for (const d of Object.values(report)) { for (const k in d.edge) add(E, k, d.edge[k]); for (const k in d.sport) add(S, k, d.sport[k]); if (d.both[0]) add(S, 'Price agrees too', d.both); if (d.best?.[0]) add(S, 'Top 5 each day', d.best); if (d.long?.[0]) add(S, 'Top 10 longshots', d.long); if (d.steady?.[0]) add(S, 'Steady bets', d.steady); if (d.card?.[0]) add(S, 'Your daily alerts', d.card); if (d.big?.single) add(S, 'Big plays', d.big.single); if (d.big?.parlay) add(S, 'Parlays', d.big.parlay); }
   const tb = (r) => `<div class="card pad"><table><thead><tr><th></th><th>Props</th><th>Hit</th><th>Fair</th><th>Return</th></tr></thead><tbody>${r.map(([n, x]) => `<tr><td>${esc(n)}</td><td>${x[0]}</td><td>${pct(x[1] / x[0])}</td><td>${pct(x[2] / x[0])}</td><td class="${x[3] >= 0 ? 'go' : 'no'}">${sg(x[3] / x[0])}</td></tr>`).join('')}</tbody></table></div>`;
   const fld = (k, l, h) => `<div class="field"><label>${l}<input data-cfg="${k}" inputmode="${/Odds/.test(k) ? 'text' : 'decimal'}" value="${cfg[k]}"></label>${h ? `<p>${h}</p>` : ''}</div>`;
   $('#main').innerHTML = `<h2 style="margin-top:8px">Is it working?</h2>${Object.keys(E).length ? `<p class="dim sm" style="margin-bottom:10px">Every graded prop, bet or not. Hit should beat Fair, and by more in the bigger edge rows. If it doesn't, the edge is noise. Give it a few thousand props.</p>${tb(['0-3', '3-5', '5-8', '8+'].filter((k) => E[k]).map((k) => [k + '% edge', E[k]]))}<p class="dim sm" style="margin:16px 0 10px">Props with an edge of 3% or more, by sport</p>${tb(Object.entries(S))}` : '<p class="dim">Results start the morning after the first slate.</p>'}

@@ -60,7 +60,23 @@ export function pickLong(views) {
  * Worth betting, or only a lean? Needs a real price advantage confirmed by several books, enough history,
  * and a settled role. Everything else that passes the basic checks is a lean.
  */
-export const isStrong = (v) => v.ev >= 0.05 && v.priceEv >= 0.015 && v.p.nb >= 4 && v.p.n >= 10 && !v.p.to && !(v.p.lu && v.p.lu[0] === 'bench') && !v.p.off;
+export const isStrong = (v) => dec(v.best || -1e4) <= 3 && v.ev >= 0.05 && v.priceEv >= 0.015 && v.p.nb >= 4 && v.p.n >= 10 && !v.p.to && !(v.p.lu && v.p.lu[0] === 'bench') && !v.p.off;
+
+/**
+ * Steady bets, -180 to +110: our number beats the books' average by 2 to 7 points and the price is close to fair.
+ * Bigger gaps than that usually mean we are missing something. Flat stake, one per player, two per game.
+ */
+export const STEADY = { min: -180, max: 110, units: 0.5 };
+export function pickSteady(views) {
+  const ok = views.filter((v) => v.best != null && v.edge != null && !v.p.fe && !v.p.alt && !v.p.off && !v.p.lv && v.p.tm && !v.p.inj && !v.p.to && v.p.lu?.[0] !== 'bench' && v.p.nb >= 4 && v.p.n >= 10
+    && dec(v.best) >= dec(STEADY.min) && dec(v.best) <= dec(STEADY.max) && v.edge >= 0.02 && v.edge <= 0.07 && v.ev >= 0.02 && v.priceEv >= -0.03 && v.priceEv < 0.15).sort((a, b) => b.ev - a.ev);
+  const players = new Set(), games = {}, out = [];
+  for (const v of ok) {
+    const who = v.p.e + v.p.p; if (players.has(who) || (games[v.p.e] || 0) >= 2) continue;
+    players.add(who); games[v.p.e] = (games[v.p.e] || 0) + 1; out.push({ ...v, steady: 1, units: STEADY.units });
+  }
+  return out;
+}
 
 const beats = (v) => v.priceEv > 0 && v.priceEv < 0.2;
 /**

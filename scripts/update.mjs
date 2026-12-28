@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS, PRIOR_FIRST } from './config.mjs';
-import { view, pickBest, pickLong, isStrong, bigPlays, gradePlay } from '../site/core.js';
+import { view, pickBest, pickLong, pickSteady, isStrong, bigPlays, gradePlay } from '../site/core.js';
 import { etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, toMinutes, mainPlayers, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
@@ -430,7 +430,7 @@ function gradeEarly(b) {
 
 /** How the edges have done, by size. Uses the last price seen before the game. */
 function gradeDay(b) {
-  const out = { edge: {}, sport: {}, both: [0, 0, 0, 0], best: [0, 0, 0, 0], long: [0, 0, 0, 0], tune: {} };
+  const out = { edge: {}, sport: {}, both: [0, 0, 0, 0], best: [0, 0, 0, 0], long: [0, 0, 0, 0], steady: [0, 0, 0, 0], tune: {} };
   const add = (o, k, win, fair, profit) => { const x = (o[k] ||= [0, 0, 0, 0]); x[0]++; x[1] += win; x[2] += fair; x[3] += profit; };
   // Raw edges against results, used to learn how far to trust each kind of prop.
   for (const p of b.props) {
@@ -453,7 +453,7 @@ function gradeDay(b) {
   }
   // The five picks the Best bets screen would have shown, using the last prices before each game.
   const all = b.props.filter((p) => !p.off && !p.lv && b.ev[p.e]?.late !== 'live').map((p) => view(p, { books: DEFAULT_BOOKS }));
-  for (const [name, picks] of [['best', pickBest(all, {}).slice(0, 5)], ['long', pickLong(all).slice(0, 10)]]) for (const v of picks) {
+  for (const [name, picks] of [['best', pickBest(all, {}).slice(0, 5)], ['long', pickLong(all).slice(0, 10)], ['steady', pickSteady(all).slice(0, 5)]]) for (const v of picks) {
     if (typeof v.p.res !== 'number' || v.p.res === v.p.l) continue;
     const win = v.p.res > v.p.l === !v.side ? 1 : 0;
     const o = out[name]; o[0]++; o[1] += win; o[2] += v.fair; o[3] += win ? decimal(v.best) - 1 : -1;
@@ -471,6 +471,7 @@ const TOPIC = (process.env.NTFY_TOPIC || '').trim();
 function cardPicks(b) {
   const live = b.props.filter((p) => !p.off && !p.lv && !p.to && Date.parse(b.ev[p.e]?.t) - NOW > 10 * 6e4 && NOW - Date.parse(p.at) < 3.5 * H).map((p) => view(p, { books: DEFAULT_BOOKS }));
   const best = pickBest(live, {}).filter(isStrong).sort((x, y) => y.ev - x.ev).slice(0, 3);
+  for (const v of pickSteady(live)) if (best.length < 3 && !best.some((x) => x.p.p === v.p.p)) best.push(v); // fill up with steady bets
   return { best, big: b.big || bigPlays(live, { books: DEFAULT_BOOKS }) };
 }
 function gradeCard(d) {

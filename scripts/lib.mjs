@@ -106,6 +106,12 @@ export function scorers(k, plays) {
   return [ids[0] ?? null, ids.at(-1) ?? null];
 }
 
+/**
+ * Longshots hit less often than their odds say, even after the usual cut is removed. On the first 3,769 graded ones the
+ * best fit was a power near 1.17; 1.12 is used because they came from only 17 games. First and last scorer fields already add up.
+ */
+export const lessLong = (f, spec = {}) => (f && f.p < 0.35 && !spec.field ? { ...f, p: f.p * (f.p / 0.35) ** 0.12 } : f);
+
 /** Some books list "Yes", "No" or "No goalscorer" where a name should be. */
 export const notPlayer = (s) => /^(yes|no|none|other|field|no (goal ?)?scorer|no (goal|basket|touchdown).*)$/i.test(String(s || '').trim());
 /** Turn one event's odds into one row per player and market. */
@@ -164,12 +170,12 @@ export function readEvent(ev, sport, now, late = false) {
     for (const [line, at] of row.lines) if (line !== best.line)
       for (const bk of at.main) if (at.bk[bk][0] != null && at.bk[bk][1] != null) others.push([bk, line, ...at.bk[bk]]);
     // One book's yes/no pair is a weak guide for first and last scorer, so use the whole field from every book instead.
-    const own = best.f && !(sport.markets[row.mk].field && best.f.n < 2) ? best.f : null, fair = own || rough(row.mk, best.at.bk);
+    const own = best.f && !(sport.markets[row.mk].field && best.f.n < 2) ? best.f : null, fair = lessLong(own || rough(row.mk, best.at.bk), sport.markets[row.mk]);
     out.push({ ...row, lines: undefined, line: best.line, bk: best.at.bk, fair, fe: own ? 0 : 1, others });
     // Big alternate lines, like 100+ yards: up to three per player, from about +200 to +2500.
     const big = [...row.lines].filter(([l, at]) => { const d = Math.max(0, ...Object.values(at.bk).map((x) => (x[0] == null ? 0 : decimal(x[0])))); return l > best.line && d >= 3 && d <= 26; }).sort((a, b) => a[0] - b[0]);
     const pickd = big.length <= 3 ? big : [big[0], big[big.length >> 1], big.at(-1)];
-    for (const [line, at] of pickd) { const f = fairOver(at.bk); out.push({ ...row, lines: undefined, line, bk: at.bk, fair: f || rough(row.mk, at.bk), fe: f ? 0 : 1, others: [], alt: 1 }); }
+    for (const [line, at] of pickd) { const f = fairOver(at.bk); out.push({ ...row, lines: undefined, line, bk: at.bk, fair: lessLong(f || rough(row.mk, at.bk), sport.markets[row.mk]), fe: f ? 0 : 1, others: [], alt: 1 }); }
   }
   return out;
 }

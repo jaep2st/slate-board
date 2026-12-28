@@ -104,3 +104,12 @@ test('first basket and first goal from ESPN plays', () => {
   assert.equal(espnOrder(j([p('1', { scoreValue: 2 })], false)), null);
   assert.deepEqual(espnOrder(j([{ scoringPlay: true, type: { text: 'Goal' }, participants: [{ playerType: 'assister', athlete: { id: '2' } }, { playerType: 'scorer', athlete: { id: '1' } }] }]), true), ['Ann Ay', 'Ann Ay']);
 });
+
+import { lessLong } from '../scripts/lib.mjs';
+import { pickSteady } from '../site/core.js';
+test('longshot chances are trimmed, steady bets stay in range', () => {
+  assert.equal(lessLong({ p: 0.5, n: 3 }).p, 0.5); assert.ok(lessLong({ p: 0.1, n: 3 }).p < 0.09); assert.ok(Math.abs(lessLong({ p: 0.3499, n: 1 }).p - 0.35) < 1e-3); assert.equal(lessLong({ p: 0.1, n: 3 }, { field: 1 }).p, 0.1); assert.equal(lessLong(null), null);
+  const v = (o = {}, p = {}) => ({ best: -110, edge: 0.04, ev: 0.04, priceEv: -0.02, p: { e: Math.random(), p: 'A', tm: 'X', nb: 5, n: 20, ...p }, ...o });
+  assert.equal(pickSteady([v(), v({ best: 125 }), v({ best: -220 }), v({ edge: 0.12 }), v({}, { inj: ['Out'] }), v({}, { nb: 2 })]).length, 1);
+  assert.equal(pickSteady([v()])[0].units, 0.5);
+});
