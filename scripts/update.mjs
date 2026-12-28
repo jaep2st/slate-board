@@ -332,6 +332,7 @@ function describe(row, k, e, ix) {
     q: r3(q), q0: r3(m?.adj), ...(role ? { lu: role } : {}), ...(gone.length ? { to: gone } : {}), ...(mins.length >= 8 ? { mn: [r3(mean5(mins.slice(0, 5))), r3(mean5(mins))] } : {}), n: vals.length, sn: m ? [m.over, m.under, m.push] : null, st: streak(vals, row.line),
     sd: l10.length > 4 ? r3(Math.sqrt(l10.reduce((a, b) => a + (b - mean) ** 2, 0) / l10.length)) : null, av: l10.length ? r3(mean) : null,
     g: games.slice(0, 15).map((g) => [etDate(g.t).slice(5), g.opp, g.v, g.home == null ? null : g.home ? 1 : 0]),
+    ...(k === 'basketball_nba' && !row.alt && !row.fe && vals.length > 15 ? { vs: vals.slice(0, 82) } : {}), // every result this season, so the Live tab can work out a hit rate at any line
     sp: home == null ? null : { h: split(true), a: split(false) }, hm: home,
     op: rk ? { r: rk[0], of: ix.ranks[row.mk].of, v: r3(rk[1]), avg: r3(ix.ranks[row.mk].avg) } : null,
     inj: inj && !/^(available|active)$/i.test(inj[0]) ? inj : null, at: iso(state.odds[k]),

@@ -303,7 +303,12 @@ function lineFor(p, side) {
  */
 const LF0 = { q: '', sport: '', n: 'season', min: 0, odds: 0, market: '', sort: 'edge' };
 const filtered = () => !!(LV.f.q.trim() || LV.f.min || LV.f.odds || LV.f.market); // someone looking for something specific sees every prop, not just the ones with an edge
-const liveRate = (v) => { const x = v[LV.f.n]; return x[1] ? x[0] / x[1] : null; };
+/** Past results against the line being shown, not the pregame one: [hits, games]. */
+const liveHits = (v, line) => {
+  if (line == null || (line === v.p.l && LV.f.n === 'season')) return v[LV.f.n];
+  const xs = (v.p.vs || v.p.g.map((g) => g[2])).slice(0, { l5: 5, l10: 10 }[LV.f.n] || 99).filter((x) => x !== line); return [xs.filter((x) => (v.side ? x < line : x > line)).length, xs.length];
+};
+const share = (x) => (x[1] ? x[0] / x[1] : null);
 function plays() {
   const on = new Set(liveOn().map(([k]) => k)), out = [], f = LV.f, q = f.q.trim().toLowerCase(), all = filtered();
   for (const p of LB().props) {
@@ -313,10 +318,9 @@ function plays() {
     const td = spec[1] === 'td'; if (td && p.l !== 0.5) continue;
     const v = mkView(p, { ...C(), ...(td || p.alt ? { side: 0 } : {}) });
     if (!all && (!(v.edge >= 0.01) || (v.side && p.to && p.k.startsWith('basketball')))) continue;
-    if (f.min && !(liveRate(v) >= f.min / 100)) continue;
     out.push(v);
   }
-  const key = { edge: (v) => -(v.edge ?? -9), hit: (v) => -(liveRate(v) ?? -1) * 1e3 - v[f.n][1], odds: (v) => -(v.best == null ? 0 : dec(v.best)), time: (v) => -LV.games[v.p.e].left }[f.sort];
+  const key = { edge: (v) => -(v.edge ?? -9), hit: () => 0, odds: (v) => -(v.best == null ? 0 : dec(v.best)), time: (v) => -LV.games[v.p.e].left }[f.sort];
   return out.map((v) => [key(v), v]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
 }
 function playable(v) {
@@ -343,17 +347,20 @@ function drawNow() {
 }
 function nowList() {
   const f = LV.f, on = liveOn(), seen = new Set(), waiting = on.some(([k]) => (!LV.pick || k === LV.pick) && !LV.box[k]), all = filtered(), changed = all || f.sport || f.sort !== 'edge' || f.n !== 'season' || LV.pick; let list = [], extra = 0;
-  const lazy = !(f.odds && f.sort === 'odds');
+  const lazy = !(f.odds && f.sort === 'odds') && f.sort !== 'hit';
   for (const v of plays()) {
     const who = v.p.e + v.p.p; if (!all && seen.has(who)) continue; // best one per player until something is filtered
-    const x = playable(v) || (f.q.trim() && !v.p.alt && !f.odds ? { v, n: nowFor(v.p), pass: 1 } : null); if (!x?.n) continue; seen.add(who);
+    const x = playable(v) || (f.q.trim() && !v.p.alt && !f.odds ? { v, n: nowFor(v.p), pass: 1 } : null); if (!x?.n) continue; x.h = liveHits(v, x.line); if (f.min && !(share(x.h) >= f.min / 100)) continue; if (!(f.sort === 'hit' && !all)) seen.add(who);
     if (lazy && list.length >= LV.more) { extra = 1; break; } list.push(x);
   }
-  if (!lazy) { list.sort((a, b) => b.odds - a.odds); extra = list.length > LV.more; list = list.slice(0, LV.more); }
-  const one = ({ v, n, line, odds, pass }) => { const p = v.p, h = liveRate(v), fixed = odds != null && !n.td, say = pass ? lean(p, n) : null;
-    return `<button class="item" data-lp="${esc(p.i)}" data-side="${v.side}" data-line="${line ?? p.l}">${av(p, LB().ev[p.e])}<span><span class="name">${esc(p.p)}</span><span class="l">${esc(fixed ? pickText(p.m, p.k, v.side, p.l) : lab(p.k, p.m))}, has <b>${n.ready ? n.cur : '–'}</b></span><span class="m">${esc(clock(n.g))} · ${h == null ? 'no history' : `hit ${pct(h)}`}</span></span><span class="hit"><b class="num ${pass ? '' : v.edge >= 0.01 ? 'go' : ''}">${pass ? say[1] || '–' : odds != null ? am(odds) : `${v.side ? 'Under' : 'Over'} ${line}`}</b><small>${pass ? (n.g.state === 'in' && !['Hit', '–'].includes(say[1]) ? 'no good line' : '') : odds != null ? 'or better' : v.side ? 'or higher' : 'or lower'}</small></span></button>`; };
+  if (!lazy) { list.sort(f.sort === 'hit' ? (a, b) => (share(b.h) ?? -1) - (share(a.h) ?? -1) || b.h[1] - a.h[1] : (a, b) => b.odds - a.odds); if (!all) { const s = new Set(); list = list.filter((x) => { const w = x.v.p.e + x.v.p.p; return !s.has(w) && s.add(w); }); } extra = list.length > LV.more; list = list.slice(0, LV.more); }
+  const one = ({ v, n, line, odds, pass, h }) => {
+    const p = v.p, bet = pickText(p.m, p.k, v.side, line ?? p.l), lit = !pass && v.edge >= 0.01 ? 'go' : '', c = pass ? null : (line == null ? n.c : nowFor(p, line).c), ch = c && (v.side ? c.under : c.over);
+    const want = pass ? 'no good line' : odds != null ? `${am(odds)} or better` : `or ${v.side ? 'higher' : 'lower'}`;
+    return `<button class="item" data-lp="${esc(p.i)}" data-side="${v.side}" data-line="${line ?? p.l}">${av(p, LB().ev[p.e])}<span><span class="name">${esc(p.p)}</span><span class="l"><b class="${lit}">${esc(bet)}</b></span><span class="m">${esc(want)}${ch != null ? ` · <b>${pct(ch)}</b> now` : ''}</span><span class="m">Has <b>${n.ready ? n.cur : '–'}</b> · ${esc(clock(n.g))}</span></span><span class="hit"><b class="num">${h?.[1] ? pct(share(h)) : '–'}</b><small>${h?.[1] ? `${h[0]} of ${h[1]}` : 'no history'}</small></span></button>`;
+  };
   return `<div class="ghead" style="margin-top:6px"><h2>Look for these</h2>${changed ? '<button class="see" data-act="lclear">Clear filters</button>' : ''}</div>
-  <p class="dim sm" style="margin-bottom:10px">${f.odds ? 'Bet only if your book pays the odds shown or more.' : `Bet only if your book has the line shown or better, at about -110.`} Hit rate is ${NS[f.n].toLowerCase()}, at the pregame line.${all ? ' Green means we see an edge.' : ''}</p>
+  <p class="dim sm" style="margin-bottom:10px">${f.odds ? 'Bet only if your book pays the odds shown or more.' : `Bet only if your book has the line shown or better, at about -110.`} The big number is how often he hit that exact bet, ${f.n === 'season' ? 'this season' : `in his ${NS[f.n].toLowerCase()}`}.${all ? ' Green means we see an edge.' : ''}</p>
   ${list.length ? `<div class="card">${list.map(one).join('')}</div>${extra ? '<button class="btn alt" data-act="lplays">Show more</button>' : ''}` : `<div class="card">${waiting ? empty('Loading', 'Getting player stats.') : empty(changed ? 'No live plays match' : 'Nothing worth chasing here', changed ? 'Try fewer filters.' : 'Waiting is a good play. This changes as games move.')}</div>`}
   ${LV.pick ? `<button class="btn alt" data-lg="${esc(LV.pick)}">Every player in this game</button>` : ''}
   <p class="dim sm" style="margin:12px 0">The app cannot see live odds, only what would be a good one. Stats can be up to a minute behind, so check the score first. Live bets today: ${liveUsed().toFixed(2)} of ${cfg.liveCap}u.</p>`;
