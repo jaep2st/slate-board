@@ -78,6 +78,21 @@ export function pickSteady(views) {
   return out;
 }
 
+/* ---------- Hit rates: who has cleared this line most often, longest odds first among ties ---------- */
+export const HITS = { any: 1, mid: 1.5, plus: 2 }; // shortest odds allowed, as decimals: any, -200, even money
+/** The price is at least as good as the rest of the market says it should be. Far better is usually an old price. */
+export const fairPrice = (v) => v.p.nb >= 4 && v.priceEv != null && v.priceEv >= 0 && v.priceEv <= 0.1;
+/** Six or more of the last ten, one bet per player. per = most from each sport. skip leaves out "No" bets. */
+export function hitList(props, { books, odds = 'mid', good = false, per = 0, skip = () => false } = {}) {
+  const all = [];
+  for (const p of props) {
+    if (p.off || p.lv || p.alt || p.fe || p.inj || !p.tm || p.g.length < 10) continue;
+    for (const side of skip(p) ? [0] : [0, 1]) { const v = view(p, { books, side }), [w, n] = v.l10; if (v.best == null || n < 8 || w / n < 0.6 || dec(v.best) < HITS[odds] || (good && !fairPrice(v))) continue; all.push({ v, rate: w / n }); }
+  }
+  const who = new Set(), sport = {};
+  return all.sort((a, b) => b.rate - a.rate || dec(b.v.best) - dec(a.v.best)).map((x) => x.v).filter((v) => { const k = v.p.e + v.p.p; if (who.has(k) || (per && (sport[v.p.k] || 0) >= per)) return false; who.add(k); sport[v.p.k] = (sport[v.p.k] || 0) + 1; return true; });
+}
+
 /* ---------- Game lines: moneyline, spread, total ---------- */
 /** One line, side by side. Sides are home, away (and draw), or over, under. Spreads are stored from the home team's view. */
 export function lineView(x, { books } = {}) {

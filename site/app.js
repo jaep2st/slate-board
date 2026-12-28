@@ -1,5 +1,5 @@
 import { LIVE, toScore, price, gameState, sameGame, readSummary, warnings, plain, nowOf, lineToTake, inPlay, livePlay, bestLive, bestRule } from './live.js';
-import { dec, view as mkView, pickBest, pickLong, pickSteady, isStrong, bigPlays, gradePlay, lineView, goodLine, pickLines, gradeLine, DEFAULTS } from './core.js';
+import { dec, view as mkView, pickBest, pickLong, pickSteady, hitList, fairPrice, isStrong, bigPlays, gradePlay, lineView, goodLine, pickLines, gradeLine, DEFAULTS } from './core.js';
 import { topPlays, boostPlays, KIND, RULES, market, quotes } from './edge.js';
 const $ = (q) => document.querySelector(q), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt()};`);
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('slate.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('slate.' + k, JSON.stringify(v)); return true; } catch { toast('This browser is blocking saved data'); return false; } } };
@@ -181,10 +181,26 @@ function drawSteady(head, b) {
     (past.length ? `<h2>${date === etNow() ? 'Already started' : 'How they did'}</h2>${past.map((v) => pickCard(v, b)).join('')}` : '') +
     (r[0] ? `<h2>Track record</h2><div class="card stats"><div><b class="num">${r[1]}-${r[0] - r[1]}</b>Top 5 each day</div><div><b class="num">${pct(r[1] / r[0])}</b>Hit rate</div><div><b class="num ${r[3] >= 0 ? 'go' : 'no'}">${r[3] > 0 ? '+' : ''}${r[3].toFixed(1)}u</b>At 1u each</div></div><p class="dim sm" style="margin-top:10px">${r[0] < 100 ? 'Too few to judge yet. Wait for about 100.' : ''}</p>` : '');
 }
+/* ---------- Hit rates: highest first, with the best odds beside it ---------- */
+const HO = { odds: 'mid', good: false, ...store.get('hits', {}) }; let hitsN = 20;
+const HNAME = { any: 'any odds', mid: '-200 or longer', plus: 'plus money' };
+function drawHits(head, b) {
+  const skip = (p) => !!yn(p.k, p.m, p.l), go = (p) => begun(b.ev[p.e]) || b.ev[p.e].st, ps = b.props.filter((p) => F.sport === 'all' || p.k === F.sport), o = { books: myBooks(), odds: HO.odds, good: HO.good, skip };
+  const up = hitList(ps.filter((p) => !go(p)), o), past = hitList(ps.filter((p) => go(p) && b.ev[p.e].late !== 'live'), { ...o, per: 10 }).slice(0, 20);
+  const r = Object.values(report).reduce((a, d) => a.map((x, i) => x + (d.hits?.[HO.odds + (HO.good ? '+' : '')]?.[i] || 0)), [0, 0, 0, 0]);
+  const row = (v) => { const p = v.p, e = b.ev[p.e], [w, n] = v.l10, res = result(p.res, p.l, v.side), good = fairPrice(v), s = v.season[1] ? v.season[0] / v.season[1] : null; return `<button class="item hrow" data-open="${esc(p.i)}" data-side="${v.side}"><span class="rate"><b class="num">${pct(w / n)}</b><small>${w}/${n}</small></span><span><span class="name">${esc(p.p)}</span><span class="l">${esc(pickText(p.m, p.k, v.side, p.l))}</span><span class="m">${s == null ? '' : `Season ${pct(s)} · `}${when(e)} · ${game(e)}</span></span><span class="hit"><b class="num ${!res && good ? 'go' : ''}">${am(v.best)}</b><small>${res ? `<b class="${res === 'win' ? 'go' : res === 'loss' ? 'no' : ''}">${{ win: 'Won', loss: 'Lost', push: 'Push', dnp: 'Void' }[res] || ''}</b>` : esc(meta.books[v.book])}</small></span></button>`; };
+  $('#main').innerHTML = head + `<div class="ghead" style="margin-top:6px"><h2>Hit rates</h2><button class="see" data-act="hgood" aria-pressed="${HO.good}">${HO.good ? 'Show every price' : 'Good prices only'}</button></div>
+  <p class="dim sm">Last 10 games, highest first, best odds at your books. Green odds are fair or better. White odds cost more than they should.</p>
+  <div class="count dim sm"><span class="flip">${[['any', 'Any odds'], ['mid', '-200 or longer'], ['plus', 'Plus money']].map(([k, n]) => `<button data-ho="${k}" aria-pressed="${HO.odds === k}">${n}</button>`).join('')}</span></div>
+  ${!up.length && past.length ? '' : `<div class="card">${up.length ? up.slice(0, hitsN).map(row).join('') : empty('Nothing on the list', HO.good ? 'No high hit rate has a fair price right now. Try Show every price, or wait for prices to move.' : 'Try other odds or another sport.')}</div>`}${up.length > hitsN ? `<button class="btn alt" data-act="hmore">Show more of ${up.length}</button>` : ''}
+  ${past.length ? `<h2>${date === etNow() ? 'Already started' : 'How they did'}</h2><div class="card">${past.map(row).join('')}</div>` : ''}
+  ${r[0] ? `<h2>Track record</h2><p class="dim sm" style="margin-bottom:10px">Top 10 per sport each day, ${HNAME[HO.odds]}${HO.good ? ', good prices only' : ''}, since Dec 26.</p><div class="card stats"><div><b class="num">${r[1]}-${r[0] - r[1]}</b>Record</div><div><b class="num">${pct(r[1] / r[0])}</b>Won, needs ${pct(r[2] / r[0])}</div><div><b class="num ${r[3] >= 0 ? 'go' : 'no'}">${r[3] > 0 ? '+' : ''}${r[3].toFixed(1)}u</b>At 1u each</div></div>${r[0] < 200 ? '<p class="dim sm">Too few to judge yet. Wait for about 200.</p>' : ''}` : ''}`;
+}
 function drawBest() {
-  const b = board(), head = notes() + seg('by', F.by === 'likely' ? 'value' : F.by, [['top', 'Top plays'], ['steady', 'Steady'], ['value', 'Value'], ['long', 'Longshots']]) + chips(b).replace('<div class="scroll">', `<div class="scroll"><button class="chip gbtn" data-act="games" aria-label="Choose games${offCount(b) ? `, ${offCount(b)} off` : ''}">${ico(I.f)}Games${offCount(b) ? ` <b>${offCount(b)} off</b>` : ''}</button>`);
+  const b = board(), head = notes() + seg('by', F.by === 'likely' ? 'value' : F.by, [['top', 'Top'], ['hits', 'Hit rates'], ['steady', 'Steady'], ['value', 'Value'], ['long', 'Long']]).replace('class="seg"', 'class="seg five"') + chips(b).replace('<div class="scroll">', `<div class="scroll"><button class="chip gbtn" data-act="games" aria-label="Choose games${offCount(b) ? `, ${offCount(b)} off` : ''}">${ico(I.f)}Games${offCount(b) ? ` <b>${offCount(b)} off</b>` : ''}</button>`);
   if (F.by === 'long') return drawLong(head, b);
   if (F.by === 'top') return drawTop(head, b);
+  if (F.by === 'hits') return drawHits(head, b);
   if (F.by === 'steady') return drawSteady(head, b);
   const all = b.props.filter((p) => !p.off && (F.sport === 'all' || p.k === F.sport)).map((p) => view(p)), go = (v) => begun(b.ev[v.p.e]) || b.ev[v.p.e].st;
   const next = all.filter((v) => !go(v)), top = pickBest(next, C(), F.by).slice(0, 8), past = pickBest(all.filter(go), C(), F.by).slice(0, 8), strong = top.filter(isStrong), leans = top.filter((v) => !isStrong(v)), later = meta.dates.find((d) => d > date), near = top.length || !next.length ? [] : pickBest(next, C(), F.by, true).slice(0, 3);
@@ -814,6 +830,7 @@ async function copy(t, m) { try { await navigator.clipboard.writeText(t); toast(
 document.addEventListener('click', async (ev) => {
   if (ev.target === $('#sheet') || ev.target === $('#filters')) return ev.target.close();
   const b = ev.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
+  if (d.ho) { HO.odds = d.ho; store.set('hits', HO); hitsN = 20; return draw(); } if (d.act === 'hgood') { HO.good = !HO.good; store.set('hits', HO); hitsN = 20; return draw(); } if (d.act === 'hmore') { hitsN += 40; return draw(); }
   if (d.act === 'boost') return openBoost(); if (d.boost) return addBoost(+d.boost, +d.units);
   if (d.top) openTop(+d.top); else if (d.more != null) { more = d.more; draw(); scrollTo(0, 0); }
   else if (d.gl) openLine(d.gl, +d.side); else if (d.gs) openLine(gsel.x.i, +d.gs);

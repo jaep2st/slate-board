@@ -175,3 +175,11 @@ test('boost finder: boosts profit only, legs from different games, best expected
   const one = Ed.boostPlays(b, { book: 'draftkings', pct: 30, legs: 1, hi: 4 }).plays; assert.equal(one[0].legs[0].p.p, 'A B'); assert.ok(one.every((x) => x.d >= 2));
   assert.equal(Ed.boostPlays({ ...b, ev: { ...b.ev, a: { ...ev, t: new Date(Date.now() - 1e3).toISOString() } } }, { book: 'draftkings', pct: 30, legs: 3, hi: 9 }).plays.length, 0);
 });
+
+import { hitList } from '../site/core.js';
+test('hit rates: best rate first, longer odds break ties, one per player, green only when fair', () => {
+  const g = (w) => Array.from({ length: 12 }, (_, i) => ['12-01', 'X', i < w || i > 9 ? 30 : 10, 1]), P = (n, w, over, x = {}) => soft({ i: n, p: n, g: g(w), bk: { draftkings: [over, -150] }, sn: [w, 10 - w, 0], ...x });
+  const L = (o) => hitList([P('A', 9, -120), P('A', 7, 110, { i: 'A2', m: 'player_rebounds' }), P('B', 9, 105), P('C', 8, 130), P('D', 10, -300), P('E', 5, 200), P('F', 9, 100, { inj: ['Out'] })], { books: ['draftkings'], ...o }).map((v) => v.p.i);
+  assert.deepEqual(L({}), ['B', 'A', 'C']); assert.deepEqual(L({ odds: 'any' }), ['D', 'B', 'A', 'C']); assert.deepEqual(L({ odds: 'plus' }), ['B', 'C', 'A2']);
+  assert.deepEqual(L({ good: true }), ['B', 'A2']); assert.deepEqual(L({ per: 1 }), ['B']);
+});
