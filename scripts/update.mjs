@@ -4,7 +4,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS, PRIOR_FIRST } from './config.mjs';
 import { view, pickBest, pickLong, pickSteady, pickLines, gradeLine, isStrong, bigPlays, gradePlay } from '../site/core.js';
-import { LIVE, gameState, sameGame, readSummary, nowOf, bestLive, bestRule, tallyLive } from '../site/live.js';
+import { LIVE, price, toScore, gameState, sameGame, readSummary, nowOf, bestLive, bestRule, tallyLive } from '../site/live.js';
 import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge } from '../site/edge.js';
 import { oddsNeed, slowdown, etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, learn, norm, decimal, r3 } from './lib.mjs';
 
@@ -489,23 +489,23 @@ function logPlays(dates) {
 }
 
 /**
- * Live record: during NBA and NFL games, note what Best live chances is showing, using the same rules as the app and
+ * Live record: during NBA, NFL and NHL games, note what Best live chances is showing, using the same rules as the app and
  * ESPN's public box scores. Each player, stat and side counts once, the first time it shows. Graded once stats are final.
  */
 async function logLive(dates) {
   const base = `${process.env.ESPN_BASE || 'https://site.api.espn.com'}/apis/site/v2/sports/`, grab = async (u) => { const r = await fetch(base + u, { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error(`ESPN ${r.status}`); return r.json(); };
   for (const d of dates) {
     if (d > today || d < addDays(today, -4)) continue; const b = boards[d]; b.lc ||= [];
-    const on = Object.entries(b.ev).filter(([, e]) => LIVE[e.k] && !e.st && NOW > Date.parse(e.t) && NOW - Date.parse(e.t) < 5 * H), games = {}, box = {};
+    const on = Object.entries(b.ev).filter(([, e]) => LIVE[e.k] && !/ncaa/.test(e.k) && !e.st && NOW > Date.parse(e.t) && NOW - Date.parse(e.t) < 5 * H), games = {}, box = {};
     for (const k of new Set(on.map(([, e]) => e.k))) {
-      for (const x of (await grab(`${LIVE[k].path}/scoreboard?limit=100&dates=${d.replace(/-/g, '')}`)).events || []) { const g = { ...gameState(k, x.competitions[0], x.status), id: x.id }, m = on.find(([, e]) => e.k === k && sameGame(g, e)); if (m && g.state === 'in') games[m[0]] = g; }
+      for (const x of (await grab(`${LIVE[k].path}/scoreboard?limit=200&dates=${d.replace(/-/g, '')}${LIVE[k].q || ''}`)).events || []) { const g = { ...gameState(k, x.competitions[0], x.status), id: x.id }, m = on.find(([, e]) => e.k === k && sameGame(g, e)); if (m && g.state === 'in') games[m[0]] = g; }
     }
     await Promise.all(Object.entries(games).map(async ([id, g]) => { try { box[id] = readSummary(b.ev[id].k, await grab(`${LIVE[b.ev[id].k].path}/summary?event=${g.id}`)); } catch (e) { console.error('live record', id, e.message); } }));
     const all = b.props.filter((p) => box[p.e]), now = (p, l = p.l) => nowOf(p, l, games[p.e], box[p.e], () => all);
-    const vs = all.filter((p) => { const s = LIVE[p.k].m[p.m]; return s?.[1] && !p.alt && !p.np && !p.lv && !p.off && p.tm && (s[1] !== 'td' || p.l === 0.5); }).map((p) => view(p, { books: DEFAULT_BOOKS, ...(LIVE[p.k].m[p.m][1] === 'td' ? { side: 0 } : {}) })).filter((v) => bestRule(v) && !(v.side && p0(v))).sort((x, y) => y.edge - x.edge);
+    const vs = all.filter((p) => { const s = LIVE[p.k].m[p.m]; return s?.[1] && !p.alt && !p.np && !p.lv && !p.off && p.tm && (!toScore(p.k, p.m) || p.l === 0.5); }).map((p) => view(p, { books: DEFAULT_BOOKS, ...(toScore(p.k, p.m) ? { side: 0 } : {}) })).filter((v) => bestRule(v) && !(v.side && p0(v))).sort((x, y) => y.edge - x.edge);
     let rank = 0, add = 0;
     for (const x of bestLive(vs, now)) { rank++; const { v, n } = x; if (b.lc.some((y) => y.i === v.p.i && y.s === v.side)) continue; const c = x.odds != null ? n.c : now(v.p, x.line).c; add++;
-      b.lc.push({ i: v.p.i, e: v.p.e, k: v.p.k, s: v.side, l: x.odds != null ? v.p.l : x.line, ...(x.odds != null ? { odds: x.odds } : {}), c: r3(v.side ? c.under : c.over), had: n.cur, left: r3(n.g.left), rank, at: iso(NOW) }); }
+      b.lc.push({ i: v.p.i, e: v.p.e, k: v.p.k, s: v.side, l: x.odds != null ? v.p.l : x.line, ...(x.odds != null ? { odds: x.odds } : { q: price(v.side ? c.under : c.over, c.push, -110).need }), c: r3(v.side ? c.under : c.over), had: n.cur, left: r3(n.g.left), rank, at: iso(NOW) }); }
     for (const x of b.lc) { if (x.r) continue; if (b.ev[x.e]?.st === 'x') { x.r = 'void'; continue; } const res = b.props.find((p) => p.i === x.i)?.res; if (res != null) x.r = res === 'dnp' ? 'void' : res === x.l ? 'push' : res > x.l === !x.s ? 'win' : 'loss'; }
     if (on.length || add) console.log(`Live record ${d}: ${Object.keys(games).length} games on, ${rank} chances now, ${add} new, ${b.lc.length} in all`);
   }

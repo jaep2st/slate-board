@@ -34,3 +34,16 @@ test('live record: rules, one per player, and grading', () => {
   const t = V.tallyLive([{ k: 'basketball_nba', c: 0.56, r: 'win' }, { k: 'basketball_nba', c: 0.55, r: 'loss' }, { k: 'football_nfl', odds: 200, c: 0.35, r: 'win' }, { k: 'basketball_nba', c: 0.6, r: 'push' }]);
   assert.deepEqual(t.basketball_nba.slice(0, 2), [2, 1]); assert.ok(Math.abs(t.basketball_nba[3] + 1 / 11) < 1e-9); assert.equal(t.td[3], 2);
 });
+
+test('hockey: clock, team names, stats and chances', () => {
+  const team = (h, d, l, a, s) => ({ homeAway: h, team: { id: h, displayName: d, location: l, abbreviation: a }, score: String(s) });
+  const st = (period, displayClock) => ({ period, displayClock, type: { state: 'in' } }), comp = { competitors: [team('home', 'Minnesota Wild', 'Minnesota', 'MIN', 2), team('away', 'Vegas Golden Knights', 'Vegas', 'VGK', 1)] };
+  const g = V.gameState('hockey_nhl', comp, st(2, '10:00')); assert.equal(g.left, 0.5); assert.ok(V.gameState('hockey_nhl', comp, st(4, '5:00')).left <= 0.06); assert.equal(V.gameState('basketball_ncaab', comp, st(1, '10:00')).left, 0.75);
+  assert.ok(V.sameGame(g, { k: 'hockey_nhl', h: 'Minnesota', a: 'Golden Knights' })); assert.ok(!V.sameGame(g, { k: 'hockey_nhl', h: 'Edmonton', a: 'Golden Knights' }));
+  const cf = V.gameState('football_ncaaf', { competitors: [team('home', 'Virginia Tech Hokies', 'Virginia Tech', 'VT', 0), team('away', 'Army Black Knights', 'Army', 'ARMY', 0)] }, st(1, '1:00')); assert.ok(V.sameGame(cf, { k: 'football_ncaaf', h: 'Virginia Tech Hokies', a: 'Army' })); assert.ok(!V.sameGame(cf, { k: 'football_ncaaf', h: 'Texas Tech Red Raiders', a: 'UCF Knights' }));
+  const box = V.readSummary('hockey_nhl', { header: { competitions: [{ ...comp, status: st(2, '10:00') }] }, boxscore: { players: [{ team: { id: 'home' }, statistics: [{ name: 'forwards', keys: ['timeOnIce', 'goals', 'assists', 'shotsTotal', 'blockedShots'], athletes: [{ athlete: { id: 1, displayName: 'Matthew Boldy' }, stats: ['11:05', '0', '1', '2', '0'] }] }, { name: 'goalies', keys: ['saves', 'timeOnIce'], athletes: [{ athlete: { id: 2, displayName: 'Filip Gustavsson' }, stats: ['6', '35:07'] }] }] }] } });
+  const p = (n, m, l, x = {}) => ({ k: 'hockey_nhl', e: 'g', p: n, m, l, f: 0.5, q: 0.5, ...x }), now = (q, l = q.l) => V.nowOf(q, l, g, box, () => []);
+  const s = now(p('Matt Boldy', 'player_shots_on_goal', 2.5)); assert.equal(s.cur, 2); assert.ok(s.c.over > 0.6 && s.c.over < 0.85, s.c.over);
+  assert.equal(now(p('Filip Gustavsson', 'goalie_saves', 24.5)).cur, 6); const gl = now(p('Matt Boldy', 'player_goals', 0.5, { q: 0.3 })); assert.ok(gl.td && gl.c.over > 0.14 && gl.c.over < 0.18, gl.c.over);
+  assert.equal(now(p('Matt Boldy', 'player_points', 0.5)).c.over, 1);
+});
