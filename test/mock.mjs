@@ -21,6 +21,12 @@ for (const [k, c] of Object.entries(cfg)) {
   }
   world[k] = { c, ev };
 }
+const gameLines = (e, bk, bi) => (bk === 'prizepicks' ? [] : [
+  { key: 'h2h', outcomes: [{ name: e.h.n, price: bi === 1 ? 135 : 118 }, { name: e.a.n, price: -135 }] },
+  { key: 'spreads', line_type: 'main', outcomes: [{ name: e.h.n, price: -110, point: bi === 2 ? 3 : 2.5 }, { name: e.a.n, price: -110, point: bi === 2 ? -3 : -2.5 }] },
+  { key: 'totals', line_type: 'main', outcomes: [{ name: 'Over', price: bi ? -110 : 107, point: 44.5 }, { name: 'Under', price: -110, point: 44.5 }] },
+  { key: 'totals', team: e.h.n, line_type: 'main', outcomes: [{ name: 'Over', price: -110, point: 20.5 }, { name: 'Under', price: -110, point: 20.5 }] },
+]);
 let used = 0;
 const am = (p) => { p = Math.min(.95, Math.max(.05, p)); return Math.round(p >= .5 ? -100 * p / (1 - p) : 100 * (1 - p) / p); };
 http.createServer((q, r) => {
@@ -36,7 +42,7 @@ http.createServer((q, r) => {
   if (m[3] === 'stats') { const e = w.ev.find((x) => x.id === m[2]); return send({ ...head(e), status: e.t < now - 2 * 36e5 ? 'final' : 'upcoming', stats: e.t < now ? e.box : [] }); }
   if (m[3] === 'plays') { const e = w.ev.find((x) => x.id === m[2]), P = [...e.h.pl, ...e.a.pl], a = P[+e.id % 8].id, z = P[(+e.id * 3) % 8].id, foot = m[0].startsWith('foot');
     return send({ final: e.t < now, plays: [a, P[5].id, z].map((x, i) => (foot ? { sequence: i, scoring_play: true, type: 'Rushing Touchdown', participants: [{ role: 'patScorer', player_id: 'no' }, { role: 'rusher', player_id: x }] } : { order: i, type: m[0].startsWith('hock') ? 'goal' : '2pt', shot_result: 'made', period_type: 'REGULAR', player_id: x })) }); }
-  if (m[1] === 'odds') return send(w.ev.filter((e) => e.t > now - 36e5 && e.t < now + 2 * D).map((e) => ({ ...head(e), bookmakers: ['draftkings', 'fanduel', 'betmgm', 'pinnacle', 'prizepicks'].map((bk, bi) => ({ key: bk, markets: Object.entries(w.c.mk).map(([key, s]) => ({ key, outcomes: [e.h, e.a].flatMap((T) => T.pl.flatMap((p, pi) => {
+  if (m[1] === 'odds') return send(w.ev.filter((e) => e.t > now - 36e5 && e.t < now + 2 * D).map((e) => ({ ...head(e), bookmakers: ['draftkings', 'fanduel', 'betmgm', 'pinnacle', 'prizepicks'].map((bk, bi) => ({ key: bk, markets: gameLines(e, bk, bi).concat(Object.entries(w.c.mk).map(([key, s]) => ({ key, outcomes: [e.h, e.a].flatMap((T) => T.pl.flatMap((p, pi) => {
     if (s === 'first' || s === 'last') return bi > 2 ? [] : [{ name: p.n, player_id: p.id, price: [600, 700, 800, 900][pi] + bi * 150 }];
     const yes = key.includes('td') || key.includes('1plus'), mu = w.c.base[s] * p.mu, line = Math.max(.5, Math.floor(mu) + .5) + (bk === 'betmgm' && pi === 1 && !yes ? 1 : 0);
     const po = yes ? 1 - Math.exp(-mu) : .5 + ((pi * 7 + bi * 3) % 5 - 2) * .025;
@@ -44,6 +50,6 @@ http.createServer((q, r) => {
     const out = [{ ...b, name: yes ? 'Yes' : 'Over', price: am(po * 1.045) }];
     if (!(yes && bk === 'betmgm') && !key.includes('2plus')) out.push({ ...b, name: yes ? 'No' : 'Under', price: am((1 - po) * 1.045) });
     if (bi < 2 && !yes) for (const a of [1.6, 2.2]) out.push({ ...b, point: undefined, name: Math.ceil(line * a) + 1 + '+', line_type: 'milestone', price: a > 2 ? 900 : 320 });
-    return out; })) })) })) })));
+    return out; })) }))) })) })));
   send({}, 404);
 }).listen(+(process.env.PORT || 8099));

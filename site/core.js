@@ -78,6 +78,29 @@ export function pickSteady(views) {
   return out;
 }
 
+/* ---------- Game lines: moneyline, spread, total ---------- */
+/** One line, side by side. Sides are home, away (and draw), or over, under. Spreads are stored from the home team's view. */
+export function lineView(x, { books } = {}) {
+  const n = x.m === 'h2h' ? Math.max(2, ...Object.values(x.bk).map((b) => b.length)) : 2;
+  return { x, sides: Array.from({ length: n }, (_, s) => {
+    let best = null, book = null;
+    for (const k of books || Object.keys(x.bk)) { const a = x.bk[k]?.[s]; if (a != null && (best == null || dec(a) > dec(best))) { best = a; book = k; } }
+    const fair = x.f?.[s] ?? null; return { s, best, book, fair, need: best == null ? null : 1 / dec(best), ev: fair == null || best == null ? null : fair * dec(best) - 1 };
+  }) };
+}
+/** Prices worth a look: at least 1% better than the average of four or more books. Far more than that is usually a stale price. */
+export const goodLine = (x, y) => y.ev != null && y.ev >= 0.01 && y.ev <= 0.08 && x.nb >= 4 && dec(y.best) <= 4;
+export function pickLines(lines, c) {
+  const out = [], seen = new Set(), all = lines.flatMap((x) => lineView(x, c).sides.filter((y) => goodLine(x, y)).map((y) => ({ x, ...y }))).sort((a, b) => b.ev - a.ev);
+  for (const v of all) { const k = v.x.e + v.x.m; if (!seen.has(k)) { seen.add(k); out.push(v); } } return out;
+}
+/** Win, loss or push from the final score [home, away]. */
+export function gradeLine(m, l, s, [h, a]) {
+  const d = m === 'totals' ? h + a - l : h - a + (m === 'spreads' ? l : 0);
+  if (m === 'h2h' && s === 2) return d === 0 ? 'win' : 'loss';
+  return d === 0 ? 'push' : d > 0 === !s ? 'win' : 'loss';
+}
+
 const beats = (v) => v.priceEv > 0 && v.priceEv < 0.2;
 /**
  * Two plays a day at +300 or longer, chosen for the best chance of hitting, not the biggest payout.

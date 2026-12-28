@@ -1,5 +1,5 @@
 import { LIVE, chance, meanFrom, price, gameState, sameGame, readSummary, warnings, plain } from './live.js';
-import { dec, view as mkView, pickBest, pickLong, pickSteady, isStrong, bigPlays, gradePlay, DEFAULTS } from './core.js';
+import { dec, view as mkView, pickBest, pickLong, pickSteady, isStrong, bigPlays, gradePlay, lineView, goodLine, pickLines, gradeLine, DEFAULTS } from './core.js';
 const $ = (q) => document.querySelector(q), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt()};`);
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('slate.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('slate.' + k, JSON.stringify(v)); return true; } catch { toast('This browser is blocking saved data'); return false; } } };
 const cfg = { liveCap: 2, ...DEFAULTS, ...store.get('cfg2', {}) };
@@ -66,7 +66,7 @@ function pickCard(v, b) {
   return `<article class="card"><button class="pick" data-open="${esc(v.p.i)}"><span class="head">${av(v.p, e)}<span><span class="name">${esc(v.p.p)}</span><span class="dim sm">${esc(meta.sports[v.p.k])} · ${game(e)} · ${when(e)}</span></span><span class="odds"><b class="num">${am(v.best)}</b><small>${esc(meta.books[v.book])}</small></span></span>
   <span class="bet">${esc(pickText(v.p.m, v.p.k, v.side, v.p.l))}</span>${meter(v)}<span class="why">${esc(why(v))}${v.priceEv > 0 && !v.steady && !v.p.fe && !v.p.alt && !isStrong(v) && lacks(v) ? ` <b>Lean only: ${esc(lacks(v))}.</b>` : ''}</span>${resTag(v.p, v.side)}${stale(v, e)}${roleTags(v.p)}${v.edge != null ? `<span class="tag g">${sg(v.edge)} edge</span>` : ''}${v.units >= 0.05 ? `<span class="tag">Stake ${v.units.toFixed(2)}u</span>` : ''}</button></article>`;
 }
-const chips = (b) => { const s = [...new Set(b.props.map((p) => p.k))]; return `<div class="scroll">${[['all', 'All sports'], ...s.map((k) => [k, meta.sports[k]])].map(([k, n]) => `<button class="chip" data-sport="${k}" aria-pressed="${F.sport === k}">${esc(n)}</button>`).join('')}</div>`; };
+const chips = (b, ks) => { const s = ks || [...new Set(b.props.map((p) => p.k))]; return `<div class="scroll">${[['all', 'All sports'], ...s.map((k) => [k, meta.sports[k]])].map(([k, n]) => `<button class="chip" data-sport="${k}" aria-pressed="${F.sport === k}">${esc(n)}</button>`).join('')}</div>`; };
 const seg = (key, cur, xs) => `<div class="seg">${xs.map(([k, n]) => `<button data-${key}="${k}" aria-pressed="${cur === k}">${n}</button>`).join('')}</div>`;
 
 const row = (v, b, n) => { const e = b.ev[v.p.e], x = v[n], rs = result(v.p.res, v.p.l, v.side); return `<button class="item" data-open="${esc(v.p.i)}" data-side="${v.side}">${av(v.p, e)}<span><span class="name">${esc(v.p.p)}</span><span class="l">${esc(pickText(v.p.m, v.p.k, v.side, v.p.l))}</span><span class="m">${rs ? `<b class="${rs === 'win' ? 'go' : rs === 'loss' ? 'no' : ''}">${{ win: 'Hit', loss: 'Missed', push: 'Push', dnp: 'Did not play' }[rs]}</b> · ` : ''}<b>${am(v.best)}</b> · ${v.edge == null ? (v.p.np ? 'bet closed' : inGame(v.p) ? 'in-game odds' : 'no edge') : `<b class="${v.edge > 0.02 ? 'go' : ''}">${sg(v.edge)} edge</b>`} · ${when(e)}</span></span><span class="hit"><b class="num">${x[1] ? pct(x[0] / x[1]) : '–'}</b><small>${x[0]} of ${x[1]}</small></span></button>`; };
@@ -100,11 +100,16 @@ function drawLong(head, b) {
     (all.length ? `<button class="btn alt" data-act="long">See all ${f.length.toLocaleString()} longshots</button>` : '') + (past.length ? `<h2>${date === etNow() ? 'Already started' : 'How they did'}</h2>${past.map((v) => pickCard(v, b)).join('')}` : '') +
     (r[0] ? `<h2>Track record</h2><div class="card stats"><div><b class="num">${r[1]}-${r[0] - r[1]}</b>Top 10 each day</div><div><b class="num">${pct(r[1] / r[0])}</b>Hit rate</div><div><b class="num ${r[3] >= 0 ? 'go' : 'no'}">${r[3] > 0 ? '+' : ''}${r[3].toFixed(1)}u</b>At 1u each</div></div>` : '');
 }
+/** Up to three well priced game lines inside the steady range. */
+function bestLines(b) {
+  const xs = pickLines(gLines(b).filter((x) => { const e = b.ev[x.e]; return !begun(e) && !e.st && (F.sport === 'all' || e.k === F.sport); }), { books: myBooks() }).filter((v) => dec(v.best) >= dec(-180) && dec(v.best) <= dec(110)).slice(0, 3);
+  return xs.length ? `<div class="ghead"><h2>Game lines</h2><button class="see" data-act="glines">See all</button></div><p class="dim sm" style="margin-bottom:10px">Paying more than the fair price.</p><div class="card">${xs.map((v) => lineRow(v, b)).join('')}</div>` : '';
+}
 function drawSteady(head, b) {
   const all = b.props.filter((p) => !p.off && (F.sport === 'all' || p.k === F.sport)).map((p) => view(p)), go = (v) => begun(b.ev[v.p.e]) || b.ev[v.p.e].st, top = pickSteady(all.filter((v) => !go(v))).slice(0, 5), past = pickSteady(all.filter(go)).slice(0, 5);
   const r = Object.values(report).reduce((a, d) => a.map((x, i) => x + (d.steady?.[i] || 0)), [0, 0, 0, 0]);
   $('#main').innerHTML = head + `<h2 style="margin-top:6px">Steady bets</h2><p class="dim sm" style="margin-bottom:10px">From -180 to +110, up to five at a time. Bet the same amount on each. At these odds you need to win about 53% to come out ahead.</p>` +
-    (top.length ? top.map((v) => pickCard(v, b)).join('') : `<div class="card">${empty(b.props.length ? 'No steady bets right now' : 'No props yet', b.props.length ? 'Nothing in this range has a big enough edge. Check again closer to game time.' : 'Lines show up here as the books post them.')}</div>`) +
+    (top.length ? top.map((v) => pickCard(v, b)).join('') : `<div class="card">${empty(b.props.length ? 'No steady bets right now' : 'No props yet', b.props.length ? 'Nothing in this range has a big enough edge. Check again closer to game time.' : 'Lines show up here as the books post them.')}</div>`) + bestLines(b) +
     (past.length ? `<h2>${date === etNow() ? 'Already started' : 'How they did'}</h2>${past.map((v) => pickCard(v, b)).join('')}` : '') +
     (r[0] ? `<h2>Track record</h2><div class="card stats"><div><b class="num">${r[1]}-${r[0] - r[1]}</b>Top 5 each day</div><div><b class="num">${pct(r[1] / r[0])}</b>Hit rate</div><div><b class="num ${r[3] >= 0 ? 'go' : 'no'}">${r[3] > 0 ? '+' : ''}${r[3].toFixed(1)}u</b>At 1u each</div></div><p class="dim sm" style="margin-top:10px">${r[0] < 100 ? 'Too few to judge yet. Wait for about 100.' : ''}</p>` : '');
 }
@@ -197,12 +202,73 @@ function refilter() { if (tab === 'live') { LV.more = 8; drawLive(true); } else 
 function setF(k, v) { const { f, live } = ctx(); f[k] = ['min', 'edge', 'gp'].includes(k) ? +v : v; if (live && k !== 'n' && k !== 'sort') LV.typed = {}; if (k === 'sport') f.market = ''; }
 function clearF(k) { const { f, d } = ctx(); if (k === 'odds') f.lo = f.hi = null; else f[k] = d[k]; if (tab === 'live') LV.typed = {}; }
 
+/* ---------- Game lines: spread, moneyline, total ---------- */
+let gm = store.get('mode', 'players');
+const setMode = (m) => { gm = m; store.set('mode', m); };
+const modeSeg = () => seg('mode', gm, [['players', 'Players'], ['lines', 'Game lines']]);
+const gLines = (b) => (b.lines || []).filter((x) => b.ev[x.e] && !isOff(x.e, b.ev[x.e]));
+const pts = (l) => (l === 0 ? 'PK' : (l > 0 ? '+' : '') + l), sideLine = (m, l, s) => (m === 'spreads' && s ? -l || 0 : l);
+const lineText = (e, m, l, s) => (m === 'totals' ? `${s ? 'Under' : 'Over'} ${l} ${/^(basketball|football)/.test(e.k) ? 'points' : /^baseball/.test(e.k) ? 'runs' : 'goals'}` : s === 2 ? 'Draw' : `${s ? e.a : e.h} ${m === 'h2h' ? 'to win' : pts(sideLine(m, l, s))}`);
+/** The number most books are using, that your books also have. */
+const mainLine = (xs, m) => { const r = xs.filter((x) => x.m === m), has = r.filter((x) => myBooks().some((k) => x.bk[k]?.some((p) => p != null))); return (has.length ? has : r).sort((x, y) => y.mn - x.mn || Object.keys(y.bk).length - Object.keys(x.bk).length)[0]; };
+const formOf = (b, e, s) => b.tf?.[`${e.k}|${s ? e.a : e.h}`] || [];
+/** How often this bet would have won in a team's last ten games, at today's number. */
+function formRate(g, m, l, s) {
+  const xs = g.slice(0, 10).map(([, , us, them]) => (m === 'totals' ? (us + them - l) * (s ? -1 : 1) : us - them + (m === 'spreads' ? sideLine(m, l, s) : 0))).filter((x) => x !== 0 || m === 'h2h'); return [xs.filter((x) => x > 0).length, xs.length];
+}
+const lineRes = (e, x, s) => (e.sc ? gradeLine(x.m, x.l, s, e.sc) : null), resWord = { win: 'Won', loss: 'Lost', push: 'Push' };
+const lineRow = (v, b) => { const e = b.ev[v.x.e], r = lineRes(e, v.x, v.s); return `<button class="item" data-gl="${esc(v.x.i)}" data-side="${v.s}"><span><span class="name">${esc(lineText(e, v.x.m, v.x.l, v.s))}</span><span class="m">${esc(meta.sports[e.k])} · ${game(e)} · ${r ? `<b class="${r === 'win' ? 'go' : r === 'loss' ? 'no' : ''}">${resWord[r]}</b>` : when(e)}</span><span class="m">Fair price ${am(fairOdds(v.fair))}</span></span><span class="hit"><b>${am(v.best)}</b><small>${esc(meta.books[v.book])}</small></span></button>`; };
+const fairOdds = (p) => (p > 0.502 ? -Math.round((100 * p) / (1 - p)) : Math.round((100 * (1 - p)) / p));
+function gameCard(id, xs, b) {
+  const e = b.ev[id], ms = ['spreads', 'h2h', 'totals'].map((m) => { const x = mainLine(xs, m); return x && lineView(x, { books: myBooks() }); }), draw = ms[1]?.sides.length === 3;
+  const cell = (v, s) => { const y = v?.sides[s]; if (!y || y.best == null) return '<span class="cell none">–</span>'; const x = v.x, r = lineRes(e, x, s), good = !begun(e) && goodLine(x, y);
+    return `<button class="cell ${r === 'win' || (!r && good) ? 'good' : r === 'loss' ? 'lost' : ''}" data-gl="${esc(x.i)}" data-side="${s}" aria-label="${esc(lineText(e, x.m, x.l, s))} ${am(y.best)}">${x.m === 'h2h' ? '' : `<b>${x.m === 'totals' ? (s ? 'U ' : 'O ') + x.l : pts(sideLine('spreads', x.l, s))}</b>`}<span>${am(y.best)}</span></button>`; };
+  const team = (s) => `<span class="tm">${esc(s === 2 ? 'Draw' : s ? e.a : e.h)}${e.sc && s < 2 ? ` <b class="num">${e.sc[s ? 1 : 0]}</b>` : ''}</span>`;
+  const line = (s) => team(s) + (s === 2 ? '<span></span>' + cell(ms[1], 2) + '<span></span>' : cell(ms[0], s) + cell(ms[1], s) + cell(ms[2], s ? 0 : 1)); // away row carries the over, like the books do
+  return `<section class="card lines"><div class="lhead dim sm"><span>${esc(meta.sports[e.k])} · ${e.sc ? 'Final' : when(e)}</span><span>Spread</span><span>Win</span><span>Total</span></div><div class="grid">${line(1)}${line(0)}${draw ? line(2) : ''}</div></section>`;
+}
+function drawLines() {
+  const b = board(), q = F.q.trim().toLowerCase(), all = gLines(b), by = new Map();
+  for (const x of all) { const e = b.ev[x.e]; if ((F.game && x.e !== F.game) || (F.sport !== 'all' && e.k !== F.sport) || (q && !`${e.h} ${e.a}`.toLowerCase().includes(q))) continue; if (!by.has(x.e)) by.set(x.e, []); by.get(x.e).push(x); }
+  const games = [...by].sort((x, y) => (b.ev[x[0]].t < b.ev[y[0]].t ? -1 : 1)), up = games.filter(([id]) => !begun(b.ev[id]) && !b.ev[id].st), done = games.filter(([id]) => begun(b.ev[id]) || b.ev[id].st), c = { books: myBooks() };
+  const top = pickLines(up.flatMap(([, xs]) => xs), c).slice(0, 5), r = Object.values(report).reduce((a, d) => a.map((x, i) => x + (d.lines?.[i] || 0)), [0, 0, 0, 0]), show = (xs) => xs.slice(0, shown).map(([id, x]) => gameCard(id, x, b)).join('') + (xs.length > shown ? '<button class="btn alt" data-act="gmore">Show more games</button>' : '');
+  watch?.disconnect();
+  $('#list').innerHTML = (F.game ? `<div class="on"><button data-fx="game" aria-label="Show every game">${esc(NAMES.game(F.game))}${ico(I.x)}</button></div>` : '') + (!games.length ? empty(all.length ? 'No games match' : 'No game lines yet', all.length ? 'Try another team or sport.' : 'Spreads, moneylines and totals show up here as books post them.') :
+    (up.length ? `<h2>Best prices right now</h2>${top.length ? `<p class="dim sm" style="margin-bottom:10px">One of your books pays more than the market's fair price.</p><div class="card">${top.map((v) => lineRow(v, b)).join('')}</div>` : `<div class="card">${empty('No good prices', 'Every line is priced about right at your books. Skipping is fine.')}</div>`}<h2>All games</h2><p class="dim sm" style="margin-bottom:10px">Best odds at your books. Green pays better than fair. Tap one to compare books.</p>${show(up)}` : '') +
+    (done.length ? `<h2>${date === etNow() ? 'Already started' : 'How they did'}</h2><p class="dim sm" style="margin-bottom:10px">Last lines before the start. Green won.</p>${show(done)}` : '') +
+    (r[0] ? `<h2>Track record</h2><div class="card stats"><div><b class="num">${r[1]}-${r[0] - r[1]}</b>Green prices</div><div><b class="num">${pct(r[1] / r[0])}</b>Won</div><div><b class="num ${r[3] >= 0 ? 'go' : 'no'}">${r[3] > 0 ? '+' : ''}${r[3].toFixed(1)}u</b>At 1u each</div></div>` : ''));
+}
+let gsel = null;
+function openLine(id, s) {
+  const b = board(), x = (b.lines || []).find((y) => y.i === id); if (!x) return; gsel = { x, s };
+  const e = b.ev[x.e], v = lineView(x, { books: myBooks() }), y = v.sides[s], good = goodLine(x, y), r = lineRes(e, x, s), open = !begun(e) && !e.st;
+  const books = Object.entries(x.bk).filter(([, p]) => p[s] != null).sort((p, q) => dec(q[1][s]) - dec(p[1][s])), other = x.m === 'h2h' ? [] : gLines(b).filter((z) => z.e === x.e && z.m === x.m && z.i !== id).map((z) => ({ x: z, ...lineView(z, { books: myBooks() }).sides[s] })).filter((z) => z.best != null).sort((p, q) => p.x.l - q.x.l);
+  const form = (t) => { const g = formOf(b, e, t), nm = t ? e.a : e.h; if (!g.length) return ''; const w = g.slice(0, 10).filter((z) => z[2] > z[3]).length, n = Math.min(10, g.length), f = x.m === 'totals' ? formRate(g, 'totals', x.l, s) : formRate(g, x.m, x.l, t), txt = x.m === 'totals' ? `${s ? 'Under' : 'Over'} ${x.l} in ${f[0]} of ${f[1]}` : x.m === 'spreads' ? `Beat ${pts(sideLine('spreads', x.l, t))} in ${f[0]} of ${f[1]}` : `Won ${w} of ${n}`;
+    return `<h3>${esc(nm)}</h3><p class="dim sm">Last ${n}: ${w} win${w === 1 ? '' : 's'}${x.m === 'h2h' ? '' : ` · ${txt}`} · scores ${(g.slice(0, 10).reduce((a, z) => a + z[2], 0) / n).toFixed(1)}, allows ${(g.slice(0, 10).reduce((a, z) => a + z[3], 0) / n).toFixed(1)}</p><div class="scroll slim">${g.slice(0, 10).map((z) => `<span class="gm"><b class="${z[2] > z[3] ? 'go' : z[2] < z[3] ? 'no' : ''}">${z[2]}-${z[3]}</b><small>${z[4] ? 'v' : 'at'} ${esc(z[1])}</small></span>`).join('')}</div>`; };
+  const f = formOf(b, e, 0).length + formOf(b, e, 1).length;
+  $('#sheet').innerHTML = `${topBar()}<div class="in"><p class="dim sm">${esc(meta.sports[e.k])} · ${esc(e.a)} at ${esc(e.h)} · ${e.sc ? `Final ${e.sc[1]}-${e.sc[0]}` : when(e)}</p>
+  <p class="bet" style="margin-top:4px">${esc(lineText(e, x.m, x.l, s))}</p>
+  <div class="seg">${v.sides.map((z) => `<button data-gs="${z.s}" aria-pressed="${z.s === s}">${esc(x.m === 'totals' ? (z.s ? 'Under' : 'Over') : z.s === 2 ? 'Draw' : code(e, !z.s))}</button>`).join('')}</div>
+  ${r ? `<span class="tag ${r === 'win' ? 'g' : r === 'loss' ? 'r' : ''}">${resWord[r]}</span>` : ''}
+  ${y.best == null ? '' : `<div class="card stats" style="box-shadow:none;background:var(--fill)"><div><b class="num">${am(y.best)}</b>${esc(meta.books[y.book])}</div><div><b class="num">${y.fair == null ? '–' : am(fairOdds(y.fair))}</b>Fair price</div><div><b class="num">${pct(y.fair)}</b>Chance</div></div>`}
+  ${!open || y.best == null ? '' : `<div class="verdict ${good ? 'go' : y.ev == null || x.nb < 4 || y.ev > 0.08 ? '' : 'no'}"><b>${good ? 'Good price' : y.ev == null || x.nb < 4 ? 'Not enough books' : y.ev > 0.08 ? 'Check first' : 'Pass'}</b><span>${good ? `Pays ${sg(y.ev)} over the long run if the market is right. Pass if it drops below ${am(fairOdds(y.fair / 1.01))}.` : y.ev == null || x.nb < 4 ? 'Too few books have both sides of this number to know the fair price.' : y.ev > 0.08 ? 'This is far better than every other book, which usually means an old price.' : `You'd want ${am(fairOdds(y.fair / 1.01))} or better.`}</span></div>`}
+  ${open && y.best != null ? `<form id="gbet"><div class="two" style="margin-top:14px"><label style="flex:1" class="sm dim">Your odds<input id="gp" inputmode="text" autocomplete="off" value="${am(y.best)}"></label><label style="flex:1" class="sm dim">Units<input id="gu" inputmode="decimal" autocomplete="off" value="${dec(y.best) > 2.5 ? 0.25 : 0.5}"></label></div><button class="btn">Add to My bets</button></form>` : ''}
+  <h2>Every book</h2><div>${books.map(([k, p]) => `<div class="fact"><span>${esc(meta.books[k] || k)}${myBooks().includes(k) ? '' : ' <span class="dim sm">compare only</span>'}</span><span class="${k === y.book ? 'go' : ''}">${am(p[s])}</span></div>`).join('')}</div>
+  ${other.length ? `<h2>Other numbers</h2><div class="scroll slim">${other.map((z) => `<button class="chip ${goodLine(z.x, z) ? 'good' : ''}" data-gl="${esc(z.x.i)}" data-side="${s}">${x.m === 'totals' ? z.x.l : pts(sideLine('spreads', z.x.l, s))} · ${am(z.best)}</button>`).join('')}</div>` : ''}
+  ${f ? `<h2>Recent games</h2>${form(1)}${form(0)}${x.m === 'h2h' ? '' : '<p class="dim sm" style="margin-top:10px">Counts use today\'s number, not the line each game had.</p>'}` : ''}</div>`;
+  const d = $('#sheet'); show(d); d.scrollTop = 0;
+}
 function drawProps() {
   const b = board();
-  $('#main').innerHTML = `${tools({ f: F }, 'q', 'Player or team')}${chips(b)}${viewRow()}<div id="list"></div>`; drawList();
+  if (gm === 'lines') {
+    const ks = Object.keys(meta.sports).filter((k) => gLines(b).some((x) => b.ev[x.e].k === k)); if (F.sport !== 'all' && !ks.includes(F.sport)) F.sport = 'all';
+    $('#main').innerHTML = `${modeSeg()}<div class="tools"><div class="find">${ico(I.s)}<input type="search" id="q" placeholder="Team" aria-label="Team" value="${esc(F.q)}" enterkeyhint="search"></div><button class="fbtn" data-act="games">Games</button></div>${chips(b, ks)}<div id="list"></div>`; return drawList();
+  }
+  $('#main').innerHTML = `${modeSeg()}${tools({ f: F }, 'q', 'Player or team')}${chips(b)}${viewRow()}<div id="list"></div>`; drawList();
 }
 let watch = null;
 function drawList() {
+  if (gm === 'lines') return drawLines();
   const b = board(), r = (rowsNow = propRows()); watch?.disconnect();
   $('#list').innerHTML = ([...VIEWS, ...mine].some(([, v]) => ranged(v) && sameView(v)) && !F.market && !F.game ? '' : activeRow({ f: F })) + // a lit view already says what is on
      (!r.length ? empty(b.props.length ? 'No props match' : every(b).length ? 'Every game is off' : 'No props yet', b.props.length ? 'Remove a filter or widen the odds.' : every(b).length ? 'Tap Filter to turn games back on.' : 'Lines show up here as the books post them.') :
@@ -255,6 +321,9 @@ async function settle() {
     const bd = await load1(d);
     for (const b of bets) { if (b.date !== d || b.done) continue;
       if (b.legs) { const map = new Map(every(bd).map((x) => [x.i, x.res])), g = gradePlay(b, (i) => map.get(i)); if (g) { b.r = g.r === 'push' ? 'dnp' : g.r; b.done = 1; if (g.r === 'win' && b.legs.some((x) => { const r = map.get(x.i); return r === 'dnp' || r === x.l; })) b.short = g.profit; ch = true; } continue; }
+      if (b.gl) { const e = bd.ev[b.e]; if (!e) continue;
+        if (begun(e) && b.cl == null) { const xs = (bd.lines || []).filter((x) => x.e === b.e), x = xs.find((y) => y.i === b.id), mn = mainLine(xs, b.m); if (mn) { b.cl = b.m === 'h2h' || mn.l === b.line ? b.line : mn.l; b.cf = x?.f?.[b.side] ?? null; ch = true; } }
+        if (e.sc) { b.r = gradeLine(b.m, b.line, b.side, e.sc); b.done = 1; ch = true; } else if (e.st === 'x') { b.r = 'dnp'; b.done = 1; ch = true; } continue; }
       const p = every(bd).find((x) => x.i === b.id), e = p && bd.ev[p.e]; if (!p) continue;
       if (begun(e) && b.cl == null && !b.live) { b.cl = p.l; b.cf = p.f == null ? null : b.side ? 1 - p.f : p.f; ch = true; }
       if (p.res != null) { b.res = p.res; b.r = result(p.res, b.line, b.side); b.done = 1; ch = true; } else if (e.st === 'x') { b.r = 'dnp'; b.done = 1; ch = true; } }
@@ -265,7 +334,7 @@ const clv = (b) => (b.cl === b.line && b.cf != null ? b.cf * dec(b.price) - 1 : 
 const rec = (x) => { const p = x.reduce((s, b) => s + profit(b), 0), w = x.filter((b) => b.r === 'win').length; return `${w}-${x.length - w}, ${p > 0 ? '+' : ''}${p.toFixed(2)}u`; };
 function drawBets() {
   const g = bets.filter((b) => b.r === 'win' || b.r === 'loss'), pl = g.reduce((s, b) => s + profit(b), 0), lv = g.filter((b) => b.live), c = bets.map(clv).filter((x) => x != null), w = g.filter((b) => b.r === 'win').length;
-  const one = ([b, i]) => { const v = clv(b); return `<div class="card pick"><div class="head"><span><span class="name">${esc(b.player)}</span></span><span></span><span class="odds"><b class="num">${am(b.price)}</b></span></div><p style="font-weight:600">${b.legs ? b.legs.map((g) => esc(g.t)).join('<br>') : esc(pickText(b.m, b.k, b.side, b.line))}</p><p class="dim sm">${b.date} · ${b.units}u${b.book ? ' · ' + esc(meta.books[b.book]) : ''}</p><span class="tag ${b.r === 'win' ? 'g' : b.r === 'loss' ? 'r' : ''}">${{ win: 'Won', loss: 'Lost', push: 'Push', dnp: 'Void' }[b.r] || 'Open'}${typeof b.res === 'number' ? ', finished with ' + b.res : ''}</span>${b.live ? `<span class="tag">Live, ${esc(b.live)}</span>` : ''}${v != null ? `<span class="tag">CLV ${sg(v)}</span>` : b.cl != null && b.cl !== b.line ? `<span class="tag">Closed at ${b.cl}</span>` : ''}<button class="tag" data-del="${i}">Remove</button></div>`; };
+  const one = ([b, i]) => { const v = clv(b); return `<div class="card pick"><div class="head"><span><span class="name">${esc(b.player)}</span></span><span></span><span class="odds"><b class="num">${am(b.price)}</b></span></div><p style="font-weight:600">${b.legs ? b.legs.map((g) => esc(g.t)).join('<br>') : esc(b.gl ? b.t : pickText(b.m, b.k, b.side, b.line))}</p><p class="dim sm">${b.date} · ${b.units}u${b.book ? ' · ' + esc(meta.books[b.book]) : ''}</p><span class="tag ${b.r === 'win' ? 'g' : b.r === 'loss' ? 'r' : ''}">${{ win: 'Won', loss: 'Lost', push: 'Push', dnp: 'Void' }[b.r] || 'Open'}${typeof b.res === 'number' ? ', finished with ' + b.res : ''}</span>${b.live ? `<span class="tag">Live, ${esc(b.live)}</span>` : ''}${v != null ? `<span class="tag">CLV ${sg(v)}</span>` : b.cl != null && b.cl !== b.line ? `<span class="tag">Closed at ${b.gl && b.m === 'spreads' ? pts(sideLine('spreads', b.cl, b.side)) : b.cl}</span>` : ''}<button class="tag" data-del="${i}">Remove</button></div>`; };
   const xs = bets.map((b, i) => [b, i]).sort((x, y) => y[0].at - x[0].at), op = xs.filter(([b]) => !b.done), dn = xs.filter(([b]) => b.done);
   $('#main').innerHTML = `<div class="card stats"><div><b class="num">${w}-${g.length - w}</b>Record</div><div><b class="num ${pl >= 0 ? 'go' : 'no'}">${pl > 0 ? '+' : ''}${pl.toFixed(2)}u</b>Profit</div><div><b class="num">${c.length ? sg(c.reduce((a, b) => a + b, 0) / c.length) : '–'}</b>Average CLV</div></div>${lv.length ? `<p class="dim sm" style="margin-bottom:12px">Pregame: ${rec(g.filter((b) => !b.live))}. Live: ${rec(lv)}.</p>` : ''}${!bets.length ? empty('No bets yet', 'Open any pick and tap Add to My bets. It grades itself after the game.') : ''}${op.length ? '<h2>Open</h2>' + op.map(one).join('') : ''}${dn.length ? '<h2>Settled</h2>' + dn.map(one).join('') : ''}
   ${bets.length ? '<p class="dim sm">CLV compares your odds with the fair price at the last check before the game. Staying above zero over many bets is the best sign you are beating the market.</p>' : ''}<h2>Backup</h2><p class="dim sm">Bets are saved only in this browser.</p><button class="btn alt" data-act="backup">Copy backup</button><textarea id="restore" rows="2" aria-label="Paste a backup" placeholder="Paste a backup" style="margin-top:12px"></textarea><button class="btn alt" data-act="restore">Restore</button>`;
@@ -648,7 +717,11 @@ async function copy(t, m) { try { await navigator.clipboard.writeText(t); toast(
 document.addEventListener('click', async (ev) => {
   if (ev.target === $('#sheet') || ev.target === $('#filters')) return ev.target.close();
   const b = ev.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
-  if (d.ff) { const v = d.v; setF(d.ff, v === '' && ['min', 'edge', 'gp'].includes(d.ff) ? 0 : v); drawFilters(); dirty = 1; }
+  if (d.gl) openLine(d.gl, +d.side); else if (d.gs) openLine(gsel.x.i, +d.gs);
+  else if (d.mode) { setMode(d.mode); F.q = ''; shown = 40; draw(); }
+  else if (d.act === 'glines') { setMode('lines'); F.q = ''; tab = 'props'; shown = 40; draw(); scrollTo(0, 0); }
+  else if (d.act === 'gmore') { shown += 40; drawList(); }
+  else if (d.ff) { const v = d.v; setF(d.ff, v === '' && ['min', 'edge', 'gp'].includes(d.ff) ? 0 : v); drawFilters(); dirty = 1; }
   else if (d.range) { const [lo, hi] = RANGES[+d.range]; Object.assign(ctx().f, { lo, hi }); LV.typed = {}; drawFilters(); dirty = 1; }
   else if (d.fx) { clearF(d.fx); refilter(); }
   else if (d.act === 'freset') { const c = ctx(); Object.assign(c.f, c.d, c.live ? {} : { q: '' }); LV.typed = {}; if ($('#filters').open) { drawFilters(); dirty = 1; } else refilter(); }
@@ -697,9 +770,9 @@ document.addEventListener('click', async (ev) => {
   else if (d.side != null) { sheet.side = +d.side; const y = $('#sheet').scrollTop; drawSheet(); $('#sheet').scrollTop = y; }
   else if (d.n && LV.form && $('#ldet')) { LV.form.n = +d.n; const y = $('#sheet').scrollTop; $('#ldet').innerHTML = details(view(LV.form.p, LV.form.side), LV.form.n); $('#sheet').scrollTop = y; }
   else if (d.n) { sheet.n = +d.n; const y = $('#sheet').scrollTop; drawSheet(); $('#sheet').scrollTop = y; }
-  else if (d.player) { $('#sheet').close(); Object.assign(F, FD, { gp: 0, q: d.player, sport: 'all' }); place[tab] = scrollY; tab = 'props'; shown = 40; draw(); scrollTo(0, 0); }
+  else if (d.player) { $('#sheet').close(); setMode('players'); Object.assign(F, FD, { gp: 0, q: d.player, sport: 'all' }); place[tab] = scrollY; tab = 'props'; shown = 40; draw(); scrollTo(0, 0); }
   else if (d.del) { if (confirm('Remove this bet?')) { bets.splice(+d.del, 1); store.set('bets', bets); drawBets(); } }
-  else if (d.act === 'long') { Object.assign(F, FD, { lo: 200, q: '', market: F.lm, n: 'season', sort: F.lm ? 'hit' : 'edge' }); tab = 'props'; shown = 40; draw(); scrollTo(0, 0); }
+  else if (d.act === 'long') { setMode('players'); Object.assign(F, FD, { lo: 200, q: '', market: F.lm, n: 'season', sort: F.lm ? 'hit' : 'edge' }); tab = 'props'; shown = 40; draw(); scrollTo(0, 0); }
   else if (d.act === 'close') $('#sheet').close();
   else if (d.act === 'no') { cfg.no = !cfg.no; store.set('cfg2', cfg); drawFilters(); dirty = 1; }
   else if (d.act === 'backup') copy(JSON.stringify(bets), 'Backup copied');
@@ -713,6 +786,11 @@ document.addEventListener('click', async (ev) => {
   }
 });
 document.addEventListener('submit', (ev) => {
+  if (ev.target.id === 'gbet') { ev.preventDefault();
+    const { x, s } = gsel, e = board().ev[x.e], price = parseInt($('#gp').value.replace('+', '')), units = parseFloat($('#gu').value), y = lineView(x, { books: myBooks() }).sides[s];
+    if (!(Math.abs(price) >= 100)) return toast('Enter odds like -110'); if (!(units > 0)) return toast('Enter how many units'); if (begun(e)) return toast('This game has started');
+    bets.push({ id: x.i, gl: 1, e: x.e, date, player: `${e.a} at ${e.h}`, t: lineText(e, x.m, x.l, s), k: e.k, m: x.m, side: s, line: x.l, price, units, book: price === y.best ? y.book : null, at: Date.now() });
+    if (store.set('bets', bets)) { $('#sheet').close(); toast('Added to My bets'); } return; }
   if (ev.target.id === 'lcheck') { ev.preventDefault(); return addLive(); }
   if (ev.target.id !== 'bet') return; ev.preventDefault();
   const v = view(sheet.p, sheet.side), p = v.p, price = parseInt($('#bp').value.replace('+', '')), units = parseFloat($('#bu').value);

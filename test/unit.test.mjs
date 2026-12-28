@@ -113,3 +113,19 @@ test('longshot chances are trimmed, steady bets stay in range', () => {
   assert.equal(pickSteady([v(), v({ best: 125 }), v({ best: -220 }), v({ edge: 0.12 }), v({}, { inj: ['Out'] }), v({}, { nb: 2 })]).length, 1);
   assert.equal(pickSteady([v()])[0].units, 0.5);
 });
+
+import { readLines as rl, noVig } from '../scripts/lib.mjs';
+import { gradeLine as gdl, lineView as lv, pickLines as pl } from '../site/core.js';
+test('game lines: sides, home view of spreads, team totals left out', () => {
+  const bk = (key, h, a, extra = []) => ({ key, markets: [{ key: 'h2h', outcomes: [{ name: 'Bay Foxes', price: a }, { name: 'Alder Owls', price: h }] }, { key: 'spreads', outcomes: [{ name: 'Bay Foxes', price: -110, point: 3.5 }, { name: 'Alder Owls', price: -110, point: -3.5 }] }, { key: 'totals', team: 'Alder Owls', outcomes: [{ name: 'Over', price: -110, point: 20 }] }, ...extra] });
+  const r = rl({ home_team: 'Alder Owls', away_team: 'Bay Foxes', bookmakers: [bk('draftkings', -150, 130), bk('fanduel', -150, 150), bk('betmgm', -150, 130), bk('pinnacle', -145, 133)] }, Date.now());
+  assert.equal(r.length, 2); const ml = r.find((x) => x.m === 'h2h'), sp = r.find((x) => x.m === 'spreads');
+  assert.equal(sp.l, -3.5); assert.deepEqual(ml.bk.fanduel, [-150, 150]); assert.ok(Math.abs(ml.f[0] + ml.f[1] - 1) < 1e-3 && ml.f[0] > 0.56);
+  const v = lv(ml, { books: ['draftkings', 'fanduel'] }); assert.equal(v.sides[1].best, 150); assert.equal(v.sides[1].book, 'fanduel');
+  assert.equal(pl(r.map((x) => ({ ...x, e: 'g' })), { books: ['draftkings', 'fanduel'] })[0].s, 1);
+});
+test('three-way prices add to one', () => { const q = noVig([120, 240, 230]); assert.ok(Math.abs(q.reduce((a, b) => a + b, 0) - 1) < 1e-6); });
+test('game lines grade from the final score', () => {
+  assert.equal(gdl('h2h', 0, 0, [3, 2]), 'win'); assert.equal(gdl('h2h', 0, 1, [3, 2]), 'loss'); assert.equal(gdl('h2h', 0, 2, [2, 2]), 'win');
+  assert.equal(gdl('spreads', -3, 0, [23, 20]), 'push'); assert.equal(gdl('spreads', -3.5, 1, [23, 20]), 'win'); assert.equal(gdl('totals', 43.5, 0, [23, 20]), 'loss'); assert.equal(gdl('totals', 43.5, 1, [23, 20]), 'win');
+});

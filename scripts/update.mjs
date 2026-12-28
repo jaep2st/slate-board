@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS, PRIOR_FIRST } from './config.mjs';
-import { view, pickBest, pickLong, pickSteady, isStrong, bigPlays, gradePlay } from '../site/core.js';
-import { etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, toMinutes, mainPlayers, learn, norm, decimal, r3 } from './lib.mjs';
+import { view, pickBest, pickLong, pickSteady, pickLines, gradeLine, isStrong, bigPlays, gradePlay } from '../site/core.js';
+import { etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
 const BASE = process.env.PROPLINE_BASE || 'https://api.prop-line.com/v1';
@@ -82,6 +82,7 @@ async function refreshSchedule(k, s) {
 }
 
 const late = {}; // event key -> 'pre' or 'live' prices
+const freshL = {}; // sport -> Map(event id -> game lines)
 const fresh = {}; // sport -> Map(event id -> rows)
 async function refreshOdds(k, s) {
   const up = events(k).filter((e) => { const t = Date.parse(e.t); return t > NOW && etDate(t) <= addDays(today, 1); });
@@ -97,11 +98,12 @@ async function refreshOdds(k, s) {
   const every = soon < 3 * H ? 0.4 * H : soon < 14 * H ? 0.9 * H : 4 * H;
   const night = etClock >= 20.6 && etClock < 22 && age > 1.4 * H && up.some((e) => etDate(e.t) === addDays(today, 1)); // one look at tomorrow's lines for the 9pm message
   if (age < every * thrift() && !missed.length && !night) return;
-  const params = { markets: Object.keys(s.markets).join(','), bookmakers: Object.keys(BOOKS).join(','), ...(missed.length ? { includePregameOnly: 'true' } : {}) };
+  const params = { markets: [...Object.keys(s.markets), 'h2h', 'spreads', 'totals'].join(','), // game lines ride along in the same request
+     bookmakers: Object.keys(BOOKS).join(','), ...(missed.length ? { includePregameOnly: 'true' } : {}) };
   let rows;
   try { rows = list(await api(`/sports/${k}/odds`, params)); }
   catch (e) { if (e.status === 400 || e.status === 422) rows = list(await api(`/sports/${k}/odds`, { markets: params.markets })); else throw e; }
-  fresh[k] = new Map();
+  fresh[k] = new Map(); freshL[k] = new Map();
   const d = loadDb(k);
   for (const ev of rows) {
     const t = Date.parse(ev.commence_time);
@@ -117,6 +119,7 @@ async function refreshOdds(k, s) {
     if (!(t > NOW) || etDate(t) > addDays(today, 1)) continue; // otherwise never take in-play prices
     d.ev[id] ||= { id, t: iso(t), h: d.nm?.[ev.home_team_key] || ev.home_team, a: d.nm?.[ev.away_team_key] || ev.away_team, ...ids(ev) };
     d.ev[id].t = iso(t);
+    const gl = readLines(ev, NOW, k.startsWith('soccer')); if (gl.length) freshL[k].set(id, gl);
     const r = readEvent(ev, s, NOW);
     if (r.length) fresh[k].set(id, r);
   }
@@ -353,6 +356,11 @@ function buildBoards(active) {
       b.ev[key] = { k, h: e.h, a: e.a, t: e.t, hb: ix.abbr[e.h], ab: ix.abbr[e.a], ...(b.ev[key]?.f1 ? { f1: b.ev[key].f1, seen: b.ev[key].seen, fv: b.ev[key].fv } : {}), ...(late[key] ? { late: late[key], mix: 1 } : {}) };
       b.props = b.props.filter((p) => p.e !== key).concat(now, old);
     }
+    for (const [id, rows] of freshL[k] || []) {
+      const e = ix.byId.get(id) || loadDb(k).ev[id], date = etDate(e.t), key = `${k}:${id}`, b = loadBoard(date);
+      b.ev[key] ||= { k, h: e.h, a: e.a, t: e.t, hb: ix.abbr[e.h], ab: ix.abbr[e.a] };
+      b.lines = (b.lines || []).filter((x) => x.e !== key).concat(rows.map((x) => ({ i: `gl:${key}:${x.m}:${x.l}`, e: key, ...x, at: iso(NOW) })));
+    }
     // Refresh history on props that are waiting for tip, and grade finished ones.
     for (const d of dates) for (const [key, be] of Object.entries(boards[d].ev)) {
       if (be.k !== k) continue;
@@ -430,6 +438,56 @@ function gradeEarly(b) {
 }
 
 /** How the edges have done, by size. Uses the last price seen before the game. */
+/** The game-line prices the board would have flagged, at the last price before each game. */
+function gradeLines(b) {
+  const out = [0, 0, 0, 0];
+  for (const v of pickLines(b.lines || [], { books: DEFAULT_BOOKS })) {
+    const sc = b.ev[v.x.e]?.sc; if (!sc) continue; const g = gradeLine(v.x.m, v.x.l, v.s, sc); if (g === 'push') continue;
+    out[0]++; out[1] += g === 'win' ? 1 : 0; out[2] += v.fair; out[3] += g === 'win' ? decimal(v.best) - 1 : -1;
+  }
+  return out;
+}
+
+/* Final scores for every league, from ESPN's public scoreboards. Used for team form and to grade game lines. */
+const SCORES = { basketball_nba: 'basketball/nba', football_nfl: 'football/nfl', hockey_nhl: 'hockey/nhl', baseball_mlb: 'baseball/mlb', basketball_wnba: 'basketball/wnba', football_ncaaf: 'football/college-football&groups=80', basketball_ncaab: 'basketball/mens-college-basketball&groups=50', soccer_epl: 'soccer/eng.1', soccer_uefa_champions_league: 'soccer/uefa.champions', soccer_la_liga: 'soccer/esp.1', soccer_serie_a: 'soccer/ita.1', soccer_bundesliga: 'soccer/ger.1', soccer_ligue_1: 'soccer/fra.1', soccer_mls: 'soccer/usa.1' };
+async function teamForm(dates) {
+  const file = f('db', 'scores.json.gz'), S = readJson(file, {}); let asked = 0, bad = 0;
+  const base = `${process.env.ESPN_BASE || 'https://site.api.espn.com'}/apis/site/v2/sports/`;
+  const pull = async (k, from, to) => {
+    const [p, q = ''] = SCORES[k].split('&'), D = (x) => x.replace(/-/g, ''); asked++;
+    const r = await fetch(`${base}${p}/scoreboard?limit=1000&dates=${D(from)}${to > from ? '-' + D(to) : ''}${q ? '&' + q : ''}`, { signal: AbortSignal.timeout(25000) }); if (!r.ok) throw new Error(r.status);
+    for (const e of (await r.json()).events || []) {
+      const c = e.competitions?.[0]; if (!c || !(c.status || e.status)?.type?.completed || e.season?.type === 1) continue;
+      const t = (h) => c.competitors.find((x) => x.homeAway === h), h = t('home'), a = t('away'); if (!h?.team || !a?.team || h.score == null || a.score == null) continue;
+      if (k.startsWith('soccer') && /AET|PEN/.test((c.status || e.status).type.name || '')) continue; // bets settle on 90 minutes
+      for (const x of [h, a]) S[k].tm[x.team.id] = [x.team.displayName, x.team.location || '', x.team.name || x.team.shortDisplayName || '', x.team.abbreviation || ''];
+      S[k].g[e.id] = [e.date, h.team.id, a.team.id, +h.score, +a.score];
+    }
+  };
+  const ks = active0.filter((k) => SCORES[k]);
+  for (const k of ks) {
+    S[k] ||= { g: {}, tm: {}, to: null }; const start = seasonStart(SPORTS[k]), yd = addDays(today, -1);
+    const jobs = []; let d = S[k].to && S[k].to >= start ? S[k].to : start; while (d < addDays(yd, -1)) { jobs.push([d, addDays(d, 6) < yd ? addDays(d, 6) : yd]); d = addDays(d, 7); }
+    let i = 0, ok = true; await Promise.all([1, 2, 3, 4].map(async () => { while (i < jobs.length && bad < 6) { const [x, y] = jobs[i++]; try { await pull(k, x, y); await sleep(100); } catch (e) { bad++; ok = false; if (bad === 1) console.error('scores', k, x, e.message); } } }));
+    if (ok && bad < 6) S[k].to = addDays(yd, -1);
+    try { await pull(k, addDays(today, -2), today); } catch (e) { bad++; console.error('scores', k, e.message); }
+    for (const id in S[k].g) if (S[k].g[id][0] < start) delete S[k].g[id];
+    // find our teams in ESPN's list
+    const T = Object.entries(S[k].tm), pro = /nba|nfl|nhl|mlb|wnba/.test(k), one = (xs) => (xs.length === 1 ? xs[0][0] : null), last = (s) => norm(s).split(' ').pop(), memo = {};
+    const find = (nm) => (memo[nm] ??= one(T.filter(([, x]) => norm(x[0]) === norm(nm))) || (pro && one(T.filter(([, x]) => last(x[0]) === last(nm)))) || one(T.filter(([, x]) => norm(x[1]) === norm(nm))) || one(T.filter(([, x]) => norm(nm).startsWith(norm(x[1]) + ' ') && x[1])) || '');
+    const by = {}; for (const [id, g] of Object.entries(S[k].g)) for (const x of [1, 2]) (by[g[x]] ||= []).push([id, g, x === 1]);
+    for (const x of Object.values(by)) x.sort((p, q) => (p[1][0] < q[1][0] ? 1 : -1));
+    const lost = new Set();
+    for (const dt of dates) { const b = boards[dt]; for (const e of Object.values(b.ev)) { if (e.k !== k) continue; const h = find(e.h), a = find(e.a);
+      if (!h) lost.add(e.h); if (!a) lost.add(e.a);
+      if (h && a && !e.sc) { const g = (by[h] || []).find(([, g, home]) => home && g[2] === a && Math.abs(Date.parse(g[0]) - Date.parse(e.t)) < 20 * H); if (g) e.sc = [g[1][3], g[1][4]]; }
+      if (dt >= today) { b.tf ||= {}; for (const [nm, id] of [[e.h, h], [e.a, a]]) if (id && !(NOW > Date.parse(e.t) && b.tf[k + '|' + nm])) b.tf[k + '|' + nm] = (by[id] || []).filter(([, g]) => Date.parse(g[0]) < Date.parse(e.t) - H).slice(0, 15).map(([, g, home]) => [etDate(g[0]).slice(5), S[k].tm[home ? g[2] : g[1]]?.[3] || '', home ? g[3] : g[4], home ? g[4] : g[3], home ? 1 : 0]); }
+    } }
+    console.log(`${SPORTS[k].name} scores: ${Object.keys(S[k].g).length} games, ${T.length} teams${lost.size ? ', not matched: ' + [...lost].slice(0, 12).join(', ') : ''}`);
+  }
+  save(file, S); console.log(`Scores: ${asked} ESPN requests, ${bad} failed`);
+}
+
 function gradeDay(b) {
   const out = { edge: {}, sport: {}, both: [0, 0, 0, 0], best: [0, 0, 0, 0], long: [0, 0, 0, 0], steady: [0, 0, 0, 0], tune: {} };
   const add = (o, k, win, fair, profit) => { const x = (o[k] ||= [0, 0, 0, 0]); x[0]++; x[1] += win; x[2] += fair; x[3] += profit; };
@@ -538,13 +596,14 @@ async function main() {
   tune = learn(report);
   active0 = active;
   const dates = buildBoards(active);
+  await attempt('Final scores', () => teamForm(dates));
   nightSnapshot();
   lockBig();
   for (const d of dates) {
     const b = boards[d];
-    if (!b.props.length) continue;
+    if (!b.props.length && !b.lines?.length) continue;
     save(f('boards', d + '.json'), b);
-    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); if (state.cards?.[d]) report[d].card = gradeCard(d); }
+    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); if (state.cards?.[d]) report[d].card = gradeCard(d); }
   }
   save(f('report.json'), report);
   save(f('tune.json'), learn(report));

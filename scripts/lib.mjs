@@ -115,6 +115,38 @@ export const lessLong = (f, spec = {}) => (f && f.p < 0.35 && !spec.field ? { ..
 /** Some books list "Yes", "No" or "No goalscorer" where a name should be. */
 export const notPlayer = (s) => /^(yes|no|none|other|field|no (goal ?)?scorer|no (goal|basket|touchdown).*)$/i.test(String(s || '').trim());
 /** Turn one event's odds into one row per player and market. */
+/** True chances from one book's prices, any number of outcomes, with its cut taken out (longshots lose more of it). */
+export function noVig(prices) {
+  const q = prices.map(implied); if (q.reduce((a, b) => a + b, 0) <= 1) return q.map((x) => x / q.reduce((a, b) => a + b, 0));
+  let lo = 1, hi = 3; for (let i = 0; i < 40; i++) { const k = (lo + hi) / 2; if (q.reduce((s, x) => s + x ** k, 0) > 1) lo = k; else hi = k; }
+  return q.map((x) => x ** lo);
+}
+/** Moneyline, spread and total rows for one game. Keeps every number at least one book uses as its main line. */
+export function readLines(ev, now, soccer = false) {
+  const rows = new Map(), h = norm(ev.home_team), a = norm(ev.away_team);
+  for (const b of ev.bookmakers || []) {
+    if (!BOOKS[b.key] || b.pregame_only) continue;
+    for (const m of b.markets || []) {
+      if (!['h2h', 'spreads', 'totals'].includes(m.key) || m.period || m.team || m.suspended_at) continue;
+      const os = (m.outcomes || []).filter((o) => o.price != null && Math.abs(o.price) >= 100 && !(o.liquidity != null && o.liquidity < 25) && !(o.last_seen_at && now - Date.parse(o.last_seen_at) > 6 * 36e5));
+      if (m.key === 'h2h' && os.length > (soccer ? 3 : 2)) continue; // three-way hockey prices settle differently
+      const side = (o) => { const n = norm(o.name || ''); if (m.key === 'totals') return /^over/.test(n) ? 0 : /^under/.test(n) ? 1 : null; if (/^(draw|tie|x)$/.test(n) || o.side === 'draw') return 2; if (o.side === 'home' || n === h) return 0; if (o.side === 'away' || n === a) return 1; return null; };
+      for (const o of os) {
+        const s = side(o); if (s == null) continue; const l = m.key === 'h2h' ? 0 : m.key === 'totals' ? o.point : s ? -o.point : o.point; if (!Number.isFinite(l)) continue;
+        const key = m.key + '|' + l; if (!rows.has(key)) rows.set(key, { m: m.key, l, bk: {}, main: new Set() });
+        const r = rows.get(key), main = (o.line_type || m.line_type || 'main') === 'main'; (r.bk[b.key] ||= [])[s] ??= o.price; if (main) { r.bk[b.key][s] = o.price; r.main.add(b.key); }
+      }
+    }
+  }
+  const out = [];
+  for (const r of rows.values()) {
+    if (!r.main.size) continue; const need = r.m === 'h2h' && soccer ? 3 : 2, f = Array(need).fill(0); let w = 0, n = 0;
+    for (const [bk, x] of Object.entries(r.bk)) { for (let i = 0; i < need; i++) x[i] ??= null; if (x.slice(0, need).some((p) => p == null)) continue; const q = noVig(x.slice(0, need)), wt = BOOKS[bk].w; q.forEach((p, i) => (f[i] += p * wt)); w += wt; n++; }
+    out.push({ m: r.m, l: r.l, bk: r.bk, mn: r.main.size, f: n ? f.map((x) => Math.round((x / w) * 1e4) / 1e4) : null, nb: n });
+  }
+  return out.sort((x, y) => (x.m < y.m ? -1 : x.m > y.m ? 1 : y.mn - x.mn));
+}
+
 export function readEvent(ev, sport, now, late = false) {
   const rows = new Map(), idByName = new Map();
   const all = [];
