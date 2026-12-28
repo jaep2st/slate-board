@@ -65,3 +65,5 @@ label input{color:var(--ink);font-weight:600;margin-top:4px}
 
 .count{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:6px}.count button{min-height:44px;font-weight:600;color:var(--go);white-space:nowrap}
 .item .l b{font-weight:700}.item .hit b{white-space:nowrap}
+.live{border-bottom:1px solid var(--line);padding-bottom:12px}.live:last-child{border:0}.live .item{border:0;padding-bottom:4px}.live .more{padding:0 14px 0 70px;font-size:14px}.live .more p{margin:0}.live .more p.dim{font-size:13px}
+.ask{display:flex;align-items:center;gap:10px;margin:6px 0;flex-wrap:wrap}.ask input:not([type=checkbox]){width:76px;min-height:44px;padding:8px 10px;background:var(--bg);font-weight:600;text-align:center}.ask label{color:var(--dim)}.ask b.go{color:var(--go)}.ask b.no{color:var(--no)}.ask b.wa{color:var(--wa,#e8b04b)}

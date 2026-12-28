@@ -221,7 +221,7 @@ function drawMore() {
 }
 
 /* Live tab: scores and box scores come straight from ESPN to this page, so nothing here uses the odds feed. */
-const LV = { games: {}, box: {}, boxAt: {}, tab: null, pick: '', f: { q: '', sport: '', n: 'season', min: 0, odds: 0, market: '', sort: 'edge' }, more: 8, game: null, view: 'open', cat: '', wide: {}, q: '', shown: 15, form: null, at: 0, err: 0 };
+const LV = { typed: {}, typedAt: {}, rows: new Map(), games: {}, box: {}, boxAt: {}, tab: null, pick: '', f: { q: '', sport: '', n: 'season', min: 0, odds: 0, market: '', sort: 'edge' }, more: 8, game: null, view: 'open', cat: '', wide: {}, q: '', shown: 15, form: null, at: 0, err: 0 };
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/';
 const LB = () => boards[etNow()] || { ev: {}, props: [] };
 const liveEv = () => Object.entries(LB().ev).filter(([, e]) => LIVE[e.k]);
@@ -345,6 +345,19 @@ function drawNow() {
   <div class="scroll" style="padding-bottom:4px">${[['', 'All live games'], ...on.map(([k]) => [k, score(LV.games[k])])].map(([k, n]) => `<button class="chip" data-lpick="${esc(k)}" aria-pressed="${LV.pick === k}">${esc(n)}</button>`).join('')}</div>
   <div class="scroll" style="padding-top:4px">${sports.length > 1 ? P('sport', [['', 'All sports'], ...sports.map((k) => [k, meta.sports[k]])], f.sport) : ''}${P('n', Object.entries(NS), 1)}${P('min', [[0, 'Any hit rate'], ...[40, 50, 60, 70, 80, 90].map((x) => [x, x + '% or more'])], f.min)}${P('odds', [[0, 'Any odds'], [200, '+200 or longer'], [500, '+500 or longer'], [1000, '+1000 or longer']], f.odds)}${P('market', [['', 'All markets'], ...mk.map((m) => [m, m])], f.market)}${P('sort', [['edge', 'Biggest edge'], ['hit', 'Highest hit rate'], ['odds', 'Longest odds'], ['time', 'Most time left']], f.sort !== 'edge')}</div><div id="llist">${nowList()}</div>`;
 }
+/** The middle of the range for where he ends up: as likely to finish above it as below. */
+function finish(p) {
+  const cur = Math.floor(nowFor(p).cur), more = (i) => nowFor(p, cur + i + 0.5).c.over >= 0.5; if (!more(0)) return cur;
+  let lo = 0, hi = 512; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (more(m)) lo = m; else hi = m; } return cur + lo + 1;
+}
+/** Yes or no for the line (at about -110) or odds typed on a row. */
+function say(x, typed) {
+  const raw = parseFloat(String(typed).replace('+', '')); if (!Number.isFinite(raw)) return '';
+  const { v, odds } = x, byOdds = odds != null; if (byOdds && Math.abs(raw) < 100) return '';
+  const n = nowFor(v.p, byOdds ? v.p.l : raw); if (!n?.c || raw < 0 && !byOdds) return ''; if (!byOdds && n.cur > raw) return `<b>${v.side ? 'Already over' : 'Already hit'}</b>`;
+  const win = v.side ? n.c.under : n.c.over, at = byOdds ? raw : -110, gap = win - 1 / dec(at);
+  return gap > 0.15 ? `<b class="wa">Check first</b> ${pct(win)}` : price(win, n.c.push, at).ev >= 0.05 ? `<b class="go">Good bet</b> ${pct(win)}` : `<b class="no">Pass</b> ${pct(win)}`;
+}
 function nowList() {
   const f = LV.f, on = liveOn(), seen = new Set(), waiting = on.some(([k]) => (!LV.pick || k === LV.pick) && !LV.box[k]), all = filtered(), changed = all || f.sport || f.sort !== 'edge' || f.n !== 'season' || LV.pick; let list = [], extra = 0;
   const lazy = !(f.odds && f.sort === 'odds') && f.sort !== 'hit';
@@ -354,13 +367,18 @@ function nowList() {
     if (lazy && list.length >= LV.more) { extra = 1; break; } list.push(x);
   }
   if (!lazy) { list.sort(f.sort === 'hit' ? (a, b) => (share(b.h) ?? -1) - (share(a.h) ?? -1) || b.h[1] - a.h[1] : (a, b) => b.odds - a.odds); if (!all) { const s = new Set(); list = list.filter((x) => { const w = x.v.p.e + x.v.p.p; return !s.has(w) && s.add(w); }); } extra = list.length > LV.more; list = list.slice(0, LV.more); }
-  const one = ({ v, n, line, odds, pass, h }) => {
-    const p = v.p, bet = pickText(p.m, p.k, v.side, line ?? p.l), lit = !pass && v.edge >= 0.01 ? 'go' : '', c = pass ? null : (line == null ? n.c : nowFor(p, line).c), ch = c && (v.side ? c.under : c.over);
-    const want = pass ? 'no good line' : odds != null ? `${am(odds)} or better` : `or ${v.side ? 'higher' : 'lower'}`;
-    return `<button class="item" data-lp="${esc(p.i)}" data-side="${v.side}" data-line="${line ?? p.l}">${av(p, LB().ev[p.e])}<span><span class="name">${esc(p.p)}</span><span class="l"><b class="${lit}">${esc(bet)}</b></span><span class="m">${esc(want)}${ch != null ? ` · <b>${pct(ch)}</b> now` : ''}</span><span class="m">Has <b>${n.ready ? n.cur : '–'}</b> · ${esc(clock(n.g))}</span></span><span class="hit"><b class="num">${h?.[1] ? pct(share(h)) : '–'}</b><small>${h?.[1] ? `${h[0]} of ${h[1]}` : 'no history'}</small></span></button>`;
+  for (const i in LV.typed) if (Date.now() - LV.typedAt[i] > 18e4) delete LV.typed[i]; // live lines move, so an old one shouldn't keep saying yes
+  LV.rows = new Map(list.map((x) => [x.v.p.i, x]));
+  const one = (x) => {
+    const { v, n, line, odds, pass, h } = x, p = v.p, lit = !pass && v.edge >= 0.01 ? 'go' : '', c = pass ? null : (line == null ? n.c : nowFor(p, line).c), ch = c && (v.side ? c.under : c.over), fin = n.td || !n.c ? null : finish(p), byOdds = odds != null, typed = LV.typed[p.i] ?? '';
+    const want = pass ? 'no good line right now' : byOdds ? `at ${am(odds)} or better` : `or ${v.side ? 'higher' : 'lower'}`;
+    return `<div class="live"><button class="item" data-lp="${esc(p.i)}" data-side="${v.side}" data-line="${line ?? p.l}">${av(p, LB().ev[p.e])}<span><span class="name">${esc(p.p)}</span><span class="l"><b class="${lit}">${esc(pass ? lab(p.k, p.m) : pickText(p.m, p.k, v.side, line ?? p.l))}</b></span><span class="m">${esc(want)}</span></span><span class="hit"><b class="num ${lit}">${ch != null ? pct(ch) : '–'}</b><small>${ch != null ? 'chance now' : ''}</small></span></button>
+    <div class="more"><p>Has <b>${n.ready ? n.cur : '–'}</b>${fin == null ? '' : `, likely finish <b>${fin}</b>`} · ${esc(clock(n.g))}</p>
+    ${pass ? '' : `<div class="ask"><label for="t-${esc(p.i)}">Book's ${byOdds ? 'odds' : 'line'}</label><input id="t-${esc(p.i)}" data-typed="${esc(p.i)}" inputmode="${byOdds && odds < 0 ? 'text' : 'decimal'}" autocomplete="off" placeholder="${byOdds ? am(odds) : line}" value="${esc(typed)}"><span data-say="${esc(p.i)}">${say(x, typed)}</span></div>`}
+    <p class="dim">${n.td ? '' : `Pregame line ${p.l} · `}${h?.[1] ? `hit ${pct(share(h))}, ${h[0]} of ${h[1]}` : 'no history'}</p></div></div>`;
   };
   return `<div class="ghead" style="margin-top:6px"><h2>Look for these</h2>${changed ? '<button class="see" data-act="lclear">Clear filters</button>' : ''}</div>
-  <p class="dim sm" style="margin-bottom:10px">${f.odds ? 'Bet only if your book pays the odds shown or more.' : `Bet only if your book has the line shown or better, at about -110.`} The big number is how often he hit that exact bet, ${f.n === 'season' ? 'this season' : `in his ${NS[f.n].toLowerCase()}`}.${all ? ' Green means we see an edge.' : ''}</p>
+  <p class="dim sm" style="margin-bottom:10px">${f.odds ? 'Type the odds your book pays to get a yes or no.' : 'Type the line your book has now to get a yes or no. It clears after 3 minutes, since lines move. This assumes about -110, so tap the player to use exact odds.'}${all ? ' Green means we see an edge.' : ''}</p>
   ${list.length ? `<div class="card">${list.map(one).join('')}</div>${extra ? '<button class="btn alt" data-act="lplays">Show more</button>' : ''}` : `<div class="card">${waiting ? empty('Loading', 'Getting player stats.') : empty(changed ? 'No live plays match' : 'Nothing worth chasing here', changed ? 'Try fewer filters.' : 'Waiting is a good play. This changes as games move.')}</div>`}
   ${LV.pick ? `<button class="btn alt" data-lg="${esc(LV.pick)}">Every player in this game</button>` : ''}
   <p class="dim sm" style="margin:12px 0">The app cannot see live odds, only what would be a good one. Stats can be up to a minute behind, so check the score first. Live bets today: ${liveUsed().toFixed(2)} of ${cfg.liveCap}u.</p>`;
@@ -381,6 +399,7 @@ function drawTrack() {
 function drawLive(force) {
   if (LV.game && LB().ev[LV.game]) { const x = [...document.querySelectorAll('#main .scroll')].map((s) => s.scrollLeft); drawGame(); [...document.querySelectorAll('#main .scroll')].forEach((s, i) => (s.scrollLeft = x[i] || 0)); return; }
   const tb = liveTab(), busy = document.activeElement;
+  if (!force && tb === 'now' && busy?.dataset?.typed) { for (const x of LV.rows.values()) { const s = document.querySelector(`[data-say="${CSS.escape(x.v.p.i)}"]`); if (s) s.innerHTML = say(x, LV.typed[x.v.p.i] ?? ''); } return; }
   if (!force && tb === 'now' && $('#llist') && liveOn().length && (busy?.id === 'lfq' || busy?.dataset?.lf)) { $('#llist').innerHTML = nowList(); return; } // don't close a menu or the keyboard mid-use
   const at = [...document.querySelectorAll('#main .scroll')].map((s) => s.scrollLeft);
   $('#main').innerHTML = `${seg('ltab', tb, [['now', 'Right now'], ['next', 'Next up'], ['track', 'Tracking']])}${LV.err > 1 ? '<p class="dim sm" style="margin-top:12px">Live scores are not loading. Trying again.</p>' : ''}${!liveEv().length ? empty('No NBA or NFL games today', 'Live tracking covers the NBA and NFL for now.') : { now: drawNow, next: drawNext, track: drawTrack }[tb]()}`;
@@ -533,10 +552,10 @@ document.addEventListener('click', async (ev) => {
   else if (d.lview) { LV.view = d.lview; LV.shown = 15; LV.q = ''; drawLive(); }
   else if (d.lcat != null) { const x = b.closest('.scroll')?.scrollLeft; LV.cat = d.lcat; drawLive(); const c = $('[data-lcat][aria-pressed=true]'); if (x != null) c.parentElement.scrollLeft = x; else { c.scrollIntoView({ block: 'nearest', inline: 'center' }); scrollTo(0, 0); } }
   else if (d.lx) { LV.wide[d.lx] = 1; drawLiveRows(); }
-  else if (d.lp) openLive(d.lp, d.side == null ? undefined : +d.side, d.line);
+  else if (d.lp) { const x = b.closest('.live') && LV.rows.get(d.lp), y = parseFloat(LV.typed[d.lp]); openLive(d.lp, d.side == null ? undefined : +d.side, x && x.odds == null && Number.isFinite(y) ? y : d.line); if (x?.odds != null && Math.abs(y) >= 100) { LV.form.odds = am(y); $('#lo').value = am(y); showCheck(); } }
   else if (d.ltab) { LV.tab = d.ltab; drawLive(); scrollTo(0, 0); pollLive(true); }
   else if (d.lpick != null) { LV.pick = d.lpick; LV.more = 8; drawLive(); pollLive(true); }
-  else if (d.act === 'lclear') { Object.assign(LV.f, LF0); LV.pick = ''; LV.more = 8; drawLive(true); }
+  else if (d.act === 'lclear') { Object.assign(LV.f, LF0); LV.typed = {}; LV.pick = ''; LV.more = 8; drawLive(true); }
   else if (d.act === 'lplays') { LV.more += 12; drawLive(); }
   else if (d.ls != null) { LV.form.side = +d.ls; drawCheck(); }
   else if (d.act === 'lmore') { LV.shown += 40; drawLiveRows(); }
@@ -583,12 +602,13 @@ document.addEventListener('submit', (ev) => {
 document.addEventListener('input', (e) => {
   const fld = { ll: 'line', lo: 'odds', lu: 'units' }[e.target.id];
   if (fld) { LV.form[fld] = e.target.value; return showCheck(); }
+  if (e.target.dataset.typed) { const i = e.target.dataset.typed; LV.typed[i] = e.target.value; LV.typedAt[i] = Date.now(); e.target.nextElementSibling.innerHTML = say(LV.rows.get(i), e.target.value); return; }
   if (e.target.id === 'lfq') { LV.f.q = e.target.value; LV.more = 8; $('#llist').innerHTML = nowList(); return; }
   if (e.target.id === 'lq') { LV.q = e.target.value; LV.shown = 15; return drawLiveRows(); }
   if (e.target.id === 'q') { F.q = e.target.value; shown = 40; drawList(); } });
 document.addEventListener('change', (e) => {
   const t = e.target, d = t.dataset;
-  if (d.lf) { LV.f[d.lf] = d.lf === 'min' || d.lf === 'odds' ? +t.value : t.value; LV.more = 8; return drawLive(true); }
+  if (d.lf) { LV.f[d.lf] = d.lf === 'min' || d.lf === 'odds' ? +t.value : t.value; LV.more = 8; if (d.lf === 'odds') LV.typed = {}; return drawLive(true); }
   if (d.f) { F[d.f] = d.f === 'min' || d.f === 'odds' ? +t.value : t.value; shown = 40; const x = t.closest('.scroll').scrollLeft; drawProps(); document.querySelectorAll('.scroll')[1].scrollLeft = x; }
   else if (d.cfg) { const x = parseFloat(t.value.replace('+', '')); if (!(/Odds/.test(d.cfg) ? Math.abs(x) >= 100 : x > 0)) { t.value = cfg[d.cfg]; return toast('That value will not work'); } cfg[d.cfg] = x; if (store.set('cfg2', cfg)) toast('Saved'); }
   else if (d.book) { cfg.books = [...document.querySelectorAll('[data-book]:checked')].map((x) => x.dataset.book); if (store.set('cfg2', cfg)) toast('Saved'); }
