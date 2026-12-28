@@ -99,6 +99,42 @@ export function topPlays(b, { books, sig = {}, now = Date.now(), shadow = false 
   for (const x of all) { const w = x.e + (x.p ? x.p.p : x.m); if (who.has(w) || (games[x.e] || 0) >= 2) continue; who.add(w); games[x.e] = (games[x.e] || 0) + 1; out.push(x); }
   return out;
 }
+/** What a price pays with a profit boost on it. Only the profit is boosted, not the stake. */
+export const boosted = (d, pct) => 1 + (d - 1) * (1 + pct / 100);
+/**
+ * Best bets for a profit boost at one book. Every leg is priced by the other books, and legs come from different games,
+ * since a same-game parlay can't be priced fairly from single odds. Ranked by what should grow a bankroll fastest after the boost.
+ */
+export function boostPlays(b, { book, pct, legs = 1, sport = 'all', lo = 2, hi = 6, sig = {}, now = Date.now() }) {
+  const band = (d) => [1.5, 1.7, 1.9, 2.15, 2.5].filter((x) => d >= x).length; // so short and long legs both get a look
+  const best = new Map(), add = (who, x) => { const o = best.get(who); if (!o || x.ev > o.ev) best.set(who, x); };
+  const good = (e, at, k) => { const g = b.ev[e]; return g && !g.st && Date.parse(g.t) > now && now - Date.parse(at) < 2.5 * 36e5 && (sport === 'all' || sport === k) && !g.lag?.includes(book); };
+  const price = (q, k, m, each) => {
+    for (const [bk, l, o, u] of q) { if (bk !== book) continue; const r = market(q, k, m, l, bk, sig.steps); if (!r || r.n < RULES.books) continue;
+      for (const s of [0, 1]) { const a = s ? u : o, d = a == null ? 0 : dec(a); if (d < 1.25 || d > (legs === 1 ? hi : 3)) continue;
+        const raw = s ? 1 - r.p : r.p, fair = raw < 0.35 ? raw * (raw / 0.35) ** 0.12 : raw, ev = fair * d - 1, sharp = r.sharp == null ? 0 // long shots have hit less often than the books' prices say
+          : (s ? 1 - r.sharp : r.sharp) * d - 1; if (ev > RULES.max || ev < -0.07 || sharp < -0.07) continue;
+        each({ bk, l, s, price: a, d, fair, ev, n: r.n }); } }
+  };
+  for (const p of b.props) {
+    if (p.off || p.lv || p.alt || p.fe || p.inj || p.to || !p.tm || p.lu?.[0] === 'bench' || p.n < 10 || p.q == null || p.f == null || !p.bk[book] && !p.ol?.some((x) => x[0] === book) || !good(p.e, p.at, p.k)) continue;
+    price(quotes(p), p.k, p.m, (x) => { if ((x.s ? p.f - p.q : p.q - p.f) > -0.03) add(p.e + p.p + (legs > 1 ? band(x.d) : ''), { ...x, id: p.i, p, k: p.k, e: p.e, m: p.m }); }); // past games may not lean clearly the other way
+  }
+  if (legs === 1) { const G = {}; for (const x of b.lines || []) if (x.bk[book] && good(x.e, x.at, b.ev[x.e]?.k) && !Object.values(x.bk).some((y) => y.length > 2)) (G[x.e + '|' + x.m] ??= []).push(x);
+    for (const [g, xs] of Object.entries(G)) { const k = b.ev[xs[0].e].k, m = xs[0].m; for (const x of xs) price(quotes({ bk: x.bk, l: x.l }), k, m, (y) => add(g, { ...y, id: x.i, k, e: x.e, m })); } }
+  const wrap = (xs) => { const d = xs.reduce((a, x) => a * x.d, 1), chance = xs.reduce((a, x) => a * x.fair, 1), pay = boosted(d, pct); return { legs: xs, bk: book, d, pay, chance, ev: chance * pay - 1, plain: chance * d - 1 }; };
+  const L = [...best.values()].sort((x, y) => y.ev - x.ev), all = [], ok = (w) => w.d >= lo - 1e-9 && w.d <= hi + 1e-9;
+  if (legs === 1) all.push(...L.map((x) => wrap([x])).filter(ok));
+  else { // the best few legs of each length are plenty to choose from
+    const per = {}, size = {}, C = L.filter((x) => { const w = band(x.d), g = x.e + w; if ((per[g] || 0) >= 2 || (size[w] || 0) >= (legs > 3 ? 6 : 10)) return false; per[g] = (per[g] || 0) + 1; size[w] = (size[w] || 0) + 1; return true; });
+    const go = (i, xs, games) => { if (xs.length === legs) { const w = wrap(xs); if (ok(w)) all.push(w); return; } for (let j = i; j < C.length; j++) if (!games.includes(C[j].e)) go(j + 1, [...xs, C[j]], [...games, C[j].e]); };
+    go(0, [], []);
+  }
+  const grow = (w) => (w.ev > 0 ? w.ev ** 2 / (w.pay - 1) : w.ev); // longer odds add a sliver of return but lose far more often
+  all.sort((x, y) => grow(y) - grow(x)); const out = [], used = new Set();
+  for (const w of all) { if (w.legs.filter((x) => used.has(x.id)).length > (legs === 1 ? 0 : Math.floor(legs / 3))) continue; w.legs.forEach((x) => used.add(x.id)); out.push(w); if (out.length >= (legs === 1 ? 5 : 3)) break; }
+  return { plays: out, games: new Set(L.map((x) => x.e)).size };
+}
 /** Expected return of a price taken earlier, judged by the rest of the market's last prices before the game. Null when it can't be judged. */
 export function closing(b, x, steps) {
   let q, k = x.k, t = Date.parse(b.ev[x.e]?.t);

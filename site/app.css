@@ -107,3 +107,6 @@ dialog{transition:transform .22s cubic-bezier(.2,.9,.3,1)}dialog.drag{transition
 .gbtn{display:flex;align-items:center;gap:7px;background:none}.gbtn svg{width:18px;height:18px}.gbtn b{color:var(--go)}
 #sheet .sigs{margin-bottom:22px}
 .recrow{width:100%;margin-top:16px}
+/* Boost finder */
+.bogrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:18px}.pick1{position:relative;display:block;margin-top:4px}.pick1 select{width:100%;min-height:48px;padding:0 38px 0 14px;border-radius:12px;border:1px solid var(--line);background:var(--fill);color:var(--ink);font-size:16px;font-weight:600;appearance:none;-webkit-appearance:none}.pick1 svg{position:absolute;right:12px;top:15px;width:18px;height:18px;pointer-events:none;color:var(--dim)}
+#sheet .boostc{box-shadow:none;background:var(--fill);padding:14px 16px 16px}.boostc .pick1 select{background:var(--bg)}.phd2{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}.leg{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:10px 0}.leg+.leg{border-top:1px solid var(--line)}.leg>span{min-width:0}.leg>span>span{display:block}.leg .num{font-size:17px}.boostc .btn.alt{border:1px solid var(--line)}

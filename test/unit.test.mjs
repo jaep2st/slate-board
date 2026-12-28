@@ -164,3 +164,14 @@ test('a very heavy day slows down instead of running out', () => {
     assert.ok(left >= 0, `${sports} sports left ${left}`);
   }
 });
+
+test('boost finder: boosts profit only, legs from different games, best expected return first', () => {
+  assert.ok(Math.abs(Ed.boosted(2.42, 30) - 2.846) < 1e-9);
+  const P = (g, n, dk, x = {}) => soft({ i: `basketball_nba:${g}:${n}:player_points`, e: g, p: n, q: 0.5, bk: { pinnacle: [-110, -110], novig: [-104, -104], betmgm: [-110, -110], fanduel: [-110, -110], draftkings: dk }, ...x }), t = new Date(Date.now() + 36e5).toISOString(), ev = { k: 'basketball_nba', h: 'T', a: 'U', t };
+  const b = { ev: { a: ev, b: ev, c: ev }, props: [P('a', 'A A', [100, -120]), P('a', 'A B', [102, -125]), P('b', 'B B', [-105, -115]), P('c', 'C C', [-110, -110])], lines: [] };
+  const three = Ed.boostPlays(b, { book: 'draftkings', pct: 30, legs: 3, hi: 9 }); assert.equal(three.games, 3); const w = three.plays[0]; assert.deepEqual(w.legs.map((x) => x.p.p).sort(), ['A B', 'B B', 'C C']);
+  assert.ok(Math.abs(w.ev - (0.125 * (1 + (2.02 * (1 + 100 / 105) * (1 + 100 / 110) - 1) * 1.3) - 1)) < 0.002);
+  assert.equal(Ed.boostPlays(b, { book: 'draftkings', pct: 30, legs: 3, hi: 4 }).plays.length, 0);
+  const one = Ed.boostPlays(b, { book: 'draftkings', pct: 30, legs: 1, hi: 4 }).plays; assert.equal(one[0].legs[0].p.p, 'A B'); assert.ok(one.every((x) => x.d >= 2));
+  assert.equal(Ed.boostPlays({ ...b, ev: { ...b.ev, a: { ...ev, t: new Date(Date.now() - 1e3).toISOString() } } }, { book: 'draftkings', pct: 30, legs: 3, hi: 9 }).plays.length, 0);
+});
