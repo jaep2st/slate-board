@@ -183,3 +183,12 @@ test('hit rates: best rate first, longer odds break ties, one per player, green 
   assert.deepEqual(L({}), ['B', 'A', 'C']); assert.deepEqual(L({ odds: 'any' }), ['D', 'B', 'A', 'C']); assert.deepEqual(L({ odds: 'plus' }), ['B', 'C', 'A2']);
   assert.deepEqual(L({ good: true }), ['B', 'A2']); assert.deepEqual(L({ per: 1 }), ['B']);
 });
+
+import { bigList, needles } from '../site/core.js';
+test('longshots: big plays rank by hit rate times payout, needles pass every check', () => {
+  const g = (w, n = 12) => Array.from({ length: n }, (_, i) => ['12-01', 'X', i < w ? 30 : 10, 1]), P = (n, w, over, x = {}) => soft({ i: n, p: n, e: n, g: g(w), n: 12, sn: [w, 12 - w, 0], bk: { draftkings: [over, null], pinnacle: [over, null], fanduel: [over - 20, null], betmgm: [over - 30, null] }, ...x }), o = { books: ['draftkings'] };
+  const L = bigList([P('A', 4, 340), P('B', 4, 300), P('C', 6, 155), P('D', 9, 125), P('E', 3, 900), P('F', 9, -360)], o); assert.deepEqual(L.map((x) => x.v.p.i), ['D', 'A', 'B', 'C']); assert.deepEqual(L.map((x) => x.spot), [1, 2, 3, 4]);
+  const N = (xs) => needles(xs, o).map((x) => x.v.p.i);
+  assert.deepEqual(N([P('A', 4, 340), P('C', 6, 155), P('D', 9, 125), P('G', 6, 160, { bk: { draftkings: [160, null], pinnacle: [185, null], fanduel: [170, null], betmgm: [170, null] } }), P('H', 6, 200, { inj: ['Out'] })]), ['D', 'C']);
+  assert.deepEqual(N([P('S', 6, 200, { m: 'player_goals', l: 0.5 })]), []); assert.deepEqual(N([P('S', 6, 200, { m: 'player_goals' }), P('S', 2, 900, { i: 'sog', m: 'player_shots_on_goal', av: 3.4 })]), ['S']);
+});

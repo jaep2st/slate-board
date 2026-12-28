@@ -93,6 +93,40 @@ export function hitList(props, { books, odds = 'mid', good = false, per = 0, ski
   return all.sort((a, b) => b.rate - a.rate || dec(b.v.best) - dec(a.v.best)).map((x) => x.v).filter((v) => { const k = v.p.e + v.p.p; if (who.has(k) || (per && (sport[v.p.k] || 0) >= per)) return false; who.add(k); sport[v.p.k] = (sport[v.p.k] || 0) + 1; return true; });
 }
 
+/* ---------- Longshots ---------- */
+const longOk = (p) => !p.off && !p.lv && !p.inj && p.tm;
+const longViews = (p, books, skip) => (p.fe || p.alt || skip(p) ? [0] : [0, 1]).map((side) => view(p, { books, side })).filter((v) => v.best != null && dec(v.best) >= 2.2);
+/**
+ * Big plays, +120 and longer: hit rate times payout, highest first, the way SportsChatPlace orders its list. At least 40%
+ * of the last n games, one bet per player. spot = where it stands in its own sport, counted over the whole day.
+ */
+export function bigList(props, { books, n = 10, skip = () => false, only = () => true } = {}) {
+  const all = [];
+  for (const p of props) { if (!longOk(p) || p.g.length < Math.min(n, 8) || !only(p)) continue;
+    for (const v of longViews(p, books, skip)) { const g = p.g.slice(0, n), w = g.filter((x) => (v.side ? x[2] < p.l : x[2] > p.l)).length; if (w / g.length >= 0.4) all.push({ v, w, n: g.length, score: (w / g.length) * dec(v.best) }); } }
+  const who = new Set(), spot = {};
+  return all.sort((a, b) => b.score - a.score || dec(a.v.best) - dec(b.v.best)).filter((x) => { const k = x.v.p.e + x.v.p.p; if (who.has(k)) return false; who.add(k); x.spot = spot[x.v.p.k] = (spot[x.v.p.k] || 0) + 1; return true; });
+}
+const SHARPS = ['pinnacle', 'novig', 'prophetx'], WEAK = ['player_power_play_points', 'player_anytime_td', 'player_1st_td', 'player_last_td', 'player_first_goal', 'player_first_basket'];
+/**
+ * Needles: up to three a day from +120 to +250 that pass every check. Hit half or more of the last ten, the season says the
+ * odds are too long as well, the price is no worse than the sharp books', and a goal scorer has to be a high-shot player.
+ */
+export function needles(props, { books, skip = () => false } = {}) {
+  const shots = new Map(props.filter((p) => p.m === 'player_shots_on_goal' && !p.alt && p.av != null).map((p) => [p.e + p.p, p.av])), all = [];
+  for (const p of props) {
+    if (!longOk(p) || p.fe || p.to || p.n < 10 || p.g.length < 10 || p.lu?.[0] === 'bench' || WEAK.includes(p.m) || (p.m === 'player_goals' && !(shots.get(p.e + p.p) >= 2.8))) continue;
+    for (const v of longViews(p, books, skip)) {
+      const d = dec(v.best); if (d > 3.5) continue;
+      const [w, n] = v.l10, s = v.season[1] ? v.season[0] / v.season[1] : 0; if (!n || w / n < 0.5 || s * d < 1.05) continue;
+      const line = Object.entries(p.bk).filter(([, x]) => x[v.side] != null).map(([k, x]) => [k, dec(x[v.side])]), sharp = line.filter(([k]) => SHARPS.includes(k)).map((x) => x[1]), mid = line.map((x) => x[1]).sort((a, b) => a - b)[line.length >> 1], ref = sharp.length ? sharp.reduce((a, b) => a + b, 0) / sharp.length : mid;
+      if (line.length < 4 || d < ref * 0.97 || d > ref * 1.2) continue; // far better than everyone is usually an old price
+      all.push({ v, shots: p.m === 'player_goals' ? shots.get(p.e + p.p) : null, sharp: sharp.length > 0, score: ((w / n + 2 * s) / 3) * d });
+    }
+  }
+  const games = new Set(); return all.sort((a, b) => b.score - a.score).filter((x) => !games.has(x.v.p.e) && games.add(x.v.p.e)).slice(0, 3);
+}
+
 /* ---------- Game lines: moneyline, spread, total ---------- */
 /** One line, side by side. Sides are home, away (and draw), or over, under. Spreads are stored from the home team's view. */
 export function lineView(x, { books } = {}) {

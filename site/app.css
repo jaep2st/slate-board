@@ -113,3 +113,5 @@ dialog{transition:transform .22s cubic-bezier(.2,.9,.3,1)}dialog.drag{transition
 /* Hit rates */
 .seg.five button{font-size:14px;white-space:nowrap}.seg.five{grid-auto-columns:auto;grid-template-columns:.7fr 1.25fr 1fr .85fr .75fr}
 .rate{flex:none!important;width:52px}.rate b{display:block;font-size:19px;line-height:1.2}.rate small{font-size:13px;color:var(--dim)}.hrow>span:nth-child(2){flex:1;min-width:0}.hrow .hit small b{font-size:13px;display:inline}
+/* Longshots */
+.typ{position:relative;display:inline-flex;align-items:center;gap:4px}.typ svg{width:16px;height:16px}.typ select{position:absolute;inset:0;opacity:0;font-size:16px;width:100%}.grp{font-size:14px;color:var(--dim);font-weight:600;margin:4px 0 8px}.hrow .m.wrap{white-space:normal;overflow:visible}.card+.grp{margin-top:16px}

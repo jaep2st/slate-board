@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS, PRIOR_FIRST } from './config.mjs';
-import { view, pickBest, pickLong, pickSteady, hitList, pickLines, gradeLine, isStrong, bigPlays, gradePlay } from '../site/core.js';
+import { view, pickBest, pickLong, pickSteady, hitList, bigList, needles, pickLines, gradeLine, isStrong, gradePlay } from '../site/core.js';
 import { LIVE, price, toScore, gameState, sameGame, readSummary, nowOf, bestLive, bestRule, tallyLive } from '../site/live.js';
 import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge } from '../site/edge.js';
 import { oddsNeed, slowdown, etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, learn, norm, decimal, r3 } from './lib.mjs';
@@ -432,13 +432,23 @@ function buildBoards(active) {
   return dates;
 }
 
-/** Lock in the day's two big plays (11am ET weekends, 4:30pm weekdays) so the record can't change after the fact. */
-function lockBig() {
+const isYes = (p) => !!SPORTS[p.k].markets[p.m]?.thr;
+const upcoming = (b) => b.props.filter((p) => !p.off && !p.lv && Date.parse(b.ev[p.e]?.t) - NOW > 10 * 6e4 && NOW - Date.parse(p.at) < 3.5 * H);
+/** Lock in the day's needles (11am ET weekends, 4:30pm weekdays) so the record can't change after the fact. */
+function lockNeedles() {
   const b = boards[today], dow = new Date(today + 'T12:00:00Z').getUTCDay();
-  if (b.big || etClock < (dow % 6 === 0 ? 11 : 16.5)) return;
-  const v = b.props.filter((p) => !p.off && !p.lv && Date.parse(b.ev[p.e]?.t) - NOW > 10 * 6e4 && NOW - Date.parse(p.at) < 3.5 * H).map((p) => view(p, { books: DEFAULT_BOOKS }));
-  const x = bigPlays(v, { books: DEFAULT_BOOKS });
-  if (x.single || x.parlay) { b.big = { at: iso(NOW), ...x }; console.log(`Big plays: single ${x.single?.price ?? 'none'}, parlay ${x.parlay?.price ?? 'none'}`); }
+  if (b.nd || etClock < (dow % 6 === 0 ? 11 : 16.5)) return;
+  const x = needles(upcoming(b), { books: DEFAULT_BOOKS, skip: isYes }); if (!x.length && etClock < 19) return; // keep looking until 7pm
+  b.nd = x.map(({ v, shots, sharp }) => ({ i: v.p.i, s: v.side, l: v.p.l, price: v.best, bk: v.book, w: v.l10[0], n: v.l10[1], sw: v.season[0], sn: v.season[1], ...(shots ? { shots } : {}), ...(sharp ? { sharp: 1 } : {}) }));
+  console.log(`Needles: ${b.nd.length}`);
+}
+/** Longshot records: needles at their locked price, and big plays by spot in each sport (top 2, then 3 to 10) at the last price. */
+function gradeLong(b) {
+  const o = { nd: [0, 0, 0, 0] }, add = (k, res, l, s, price) => { if (typeof res !== 'number' || res === l) return; const x = (o[k] ||= [0, 0, 0, 0]), w = res > l === !s; x[0]++; x[1] += w ? 1 : 0; x[2] += 1 / decimal(price); x[3] += w ? decimal(price) - 1 : -1; };
+  for (const x of b.nd || []) add('nd', b.props.find((p) => p.i === x.i)?.res, x.l, x.s, x.price);
+  const ps = b.props.filter((p) => b.ev[p.e]?.late !== 'live');
+  for (const n of [10, 5]) for (const x of bigList(ps, { books: DEFAULT_BOOKS, n, skip: isYes })) if (x.spot <= 10) add((x.spot <= 2 ? 't' : 'r') + n, x.v.p.res, x.v.p.l, x.v.side, x.v.best);
+  return o;
 }
 function gradeBig(b) {
   const res = new Map(b.props.map((p) => [p.i, p.res])), out = {};
@@ -614,7 +624,7 @@ function cardPicks(b) {
   const live = b.props.filter((p) => !p.off && !p.lv && !p.to && Date.parse(b.ev[p.e]?.t) - NOW > 10 * 6e4 && NOW - Date.parse(p.at) < 3.5 * H).map((p) => view(p, { books: DEFAULT_BOOKS }));
   const best = pickBest(live, {}).filter(isStrong).sort((x, y) => y.ev - x.ev).slice(0, 3);
   for (const v of pickSteady(live)) if (best.length < 3 && !best.some((x) => x.p.p === v.p.p)) best.push(v); // fill up with steady bets
-  return { best, big: b.big || bigPlays(live, { books: DEFAULT_BOOKS }) };
+  return { best, needle: (b.nd || needles(upcoming(b), { books: DEFAULT_BOOKS, skip: isYes }).map(({ v }) => ({ i: v.p.i, s: v.side, l: v.p.l, price: v.best, bk: v.book }))).find((x) => Date.parse(b.ev[b.props.find((p) => p.i === x.i)?.e]?.t) > NOW) };
 }
 function gradeCard(d) {
   const b = boards[d] || readJson(f('boards', d + '.json'), { props: [] }), out = [0, 0, 0, 0];
@@ -640,14 +650,13 @@ async function sendAlerts() {
   if (etClock >= 21 && etClock < 23.5) { if (!state.cards[next]) slate = next; }
   else if (etClock >= (dow % 6 === 0 ? 11 : 16.5) && etClock < 20.5 && !state.cards[today] && (football(today) || !football(next))) slate = today;
   if (!slate) return;
-  const { best, big } = cardPicks(boards[slate]), byId = new Map(boards[slate].props.map((p) => [p.i, p]));
+  const { best, needle } = cardPicks(boards[slate]), byId = new Map(boards[slate].props.map((p) => [p.i, p]));
   if (!best.length || (best.length < 2 && slate === today && etClock < 18)) return console.log(`Daily card for ${slate}: waiting, ${best.length} picks worth betting so far`);
   const name = (v) => { const m = SPORTS[v.p.k].markets[v.p.m]; return m.thr === v.p.l + 0.5 ? (v.side ? 'No ' : '') + m.label : `${v.side ? 'Under' : 'Over'} ${v.p.l} ${m.label}`; };
   const line = (v) => `${v.p.p}, ${name(v)}\n${v.best > 0 ? '+' : ''}${v.best} ${BOOKS[v.book].n}, ${Math.round(v.prob * 100)}% chance, needs ${Math.round(v.need * 100)}%`;
   const leg = (g) => { const p = byId.get(g.i), m = SPORTS[p.k].markets[p.m]; return `${p.p} ${m.thr === g.l + 0.5 ? (g.s ? 'no ' : '') + m.label : `${g.s ? 'under' : 'over'} ${g.l} ${m.label}`}`; };
-  const bigText = (t, x) => (x ? [`${t} +${x.price} ${BOOKS[x.bk].n}: ${x.legs.map(leg).join(' + ')}. Hits about ${Math.round(x.lo * 100)}-${Math.round(x.hi * 100)}%`] : []);
   const last = Object.keys(state.cards).filter((d) => d < slate && cardDone(d)).sort().pop(), g = last && gradeCard(last);
-  const text = best.map((v, i) => `${i + 1}. ${line(v)}`).concat(bigText('Big play', big.single), bigText('Parlay', big.parlay), g?.[0] ? [`Last card: ${g[1]}-${g[0] - g[1]}, ${g[3] > 0 ? '+' : ''}${g[3].toFixed(1)}u at 1u each`] : []).join('\n\n');
+  const text = best.map((v, i) => `${i + 1}. ${line(v)}`).concat(needle ? [`Longshot: ${leg(needle)}, +${needle.price} ${BOOKS[needle.bk].n}`] : [], g?.[0] ? [`Last card: ${g[1]}-${g[0] - g[1]}, ${g[3] > 0 ? '+' : ''}${g[3].toFixed(1)}u at 1u each`] : []).join('\n\n');
   const day = slate === today ? "Today's" : new Date(slate + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' }) + "'s";
   if (!(await post(best.length === 1 ? `${day} best bet` : `${day} ${best.length} best bets`, text))) { notes.push('The daily phone message did not go through.'); return; }
   al.msg = today;
@@ -684,12 +693,12 @@ async function main() {
   nightSnapshot();
   logPlays(dates);
   await attempt('Live record', () => logLive(dates));
-  lockBig();
+  lockNeedles();
   for (const d of dates) {
     const b = boards[d];
     if (!b.props.length && !b.lines?.length) continue;
     save(f('boards', d + '.json'), b);
-    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); report[d].hits = gradeHits(b); report[d].live = tallyLive(b.lc || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
+    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); report[d].hits = gradeHits(b); report[d].longs = gradeLong(b); report[d].live = tallyLive(b.lc || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
   }
   save(f('report.json'), report);
   Object.assign(sig, judge(report)); save(f('signals.json'), sig);
