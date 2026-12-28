@@ -1,0 +1,119 @@
+// Finds a book whose price or number is out of line with everyone else. Shared by the page and the updater.
+import { dec } from './core.js';
+
+export const Phi = (x) => { const t = 1 / (1 + 0.2316419 * Math.abs(x)), p = 0.3989423 * Math.exp((-x * x) / 2) * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - p : p; };
+export const inv = (p) => { let a = -5, b = 5; for (let i = 0; i < 32; i++) { const m = (a + b) / 2; if (Phi(m) < p) a = m; else b = m; } return (a + b) / 2; };
+/** How much each book counts toward the fair price. The first three are the sharp ones. */
+export const WEIGHT = { pinnacle: 3, novig: 2, prophetx: 2, fanduel: 1.5 }, SHARP = ['pinnacle', 'novig', 'prophetx'];
+const dv = (o, u) => { if (o == null || u == null) return null; const a = 1 / dec(o), b = 1 / dec(u), s = a + b; return s < 0.97 || s > 1.3 ? null : a / s; };
+
+/* What one step in the line is worth, by stat. Fitted on 2,300 pairs of quotes from Dec 26 to 28; the updater keeps refitting it. */
+const nba = { points_rebounds_assists: 0.28, points: 0.39, points_rebounds: 0.3, points_assists: 0.32, rebounds: 0.74, rebounds_assists: 0.64, assists: 0.82, threes: 0.9 }, nfl = { reception_yds: 0.07, rush_yds: 0.13, rush_reception_yds: 0.07, pass_yds: 0.09, pass_rush_yds: 0.04, pass_attempts: 0.42, pass_completions: 0.6, rush_attempts: 0.58, receptions: 0.6 };
+export const STEP = Object.fromEntries([['basketball_nba', nba], ['basketball_wnba', nba], ['basketball_ncaab', nba], ['football_nfl', nfl], ['football_ncaaf', nfl], ['hockey_nhl', { shots_on_goal: 0.82 }]].flatMap(([k, o]) => Object.entries(o).map(([m, v]) => [`${k}|player_${m}`, v])));
+STEP['hockey_nhl|goalie_saves'] = 0.39;
+/** Standard deviation of the final margin and total, for moving between spreads or totals. */
+const SPREAD = { football_nfl: [13, 13.5], football_ncaaf: [16, 16.5], basketball_nba: [12.5, 18], basketball_wnba: [11.5, 16], basketball_ncaab: [11, 16.5], hockey_nhl: [null, 2.4], baseball_mlb: [null, 4.4] };
+const root = (l, L) => 2 * (Math.sqrt(L + 0.5) - Math.sqrt(l + 0.5));
+
+/** Change in the over's z-score from line l to line L, or null when we can't say. */
+export function shift(k, m, l, L, steps = STEP) {
+  if (l === L) return 0;
+  let z;
+  if (m === 'spreads') { const s = SPREAD[k]?.[0]; if (!s) return null; z = (L - l) / s; }
+  else if (m === 'totals') { const s = SPREAD[k]?.[1]; if (!s) return null; z = -(L - l) / s; }
+  else { const s = steps[`${k}|${m}`]; if (!s) return null; z = -s * root(l, L); }
+  return Math.abs(z) <= 0.4 ? z : null; // too far apart to compare fairly
+}
+/** Every two-way quote on a prop, as [book, line, over, under, z]. */
+export const quotes = (p) => Object.entries(p.bk).map(([b, x]) => [b, p.l, x[0], x[1]]).concat(p.ol || []).filter((x) => x[2] != null || x[3] != null).map((x) => { const f = dv(x[2], x[3]); return [x[0], x[1], x[2], x[3], f == null ? null : inv(f)]; });
+/** The rest of the market's chance of the over at line L, leaving one book out. */
+export function market(q, k, m, L, skip, steps) {
+  let z = 0, w = 0, n = 0, sz = 0, sw = 0; const seen = new Set();
+  for (const [b, l, , , v] of [...q].sort((x, y) => Math.abs(x[1] - L) - Math.abs(y[1] - L))) {
+    if (b === skip || v == null || seen.has(b)) continue; const d = shift(k, m, l, L, steps); if (d == null) continue;
+    seen.add(b); const W = WEIGHT[b] || 1; z += (v + d) * W; w += W; n++; if (SHARP.includes(b)) { sz += (v + d) * W; sw += W; }
+  }
+  return n ? { p: Phi(z / w), n, sharp: sw ? Phi(sz / sw) : null } : null;
+}
+/** Refit what a step is worth from the quotes on the boards, starting from what was already known. */
+export function fitSteps(props, old = STEP) {
+  const S = {};
+  for (const p of props) { if (p.off || p.lv || p.alt || p.fe || !p.ol?.length || p.f == null || p.nb < 3) continue;
+    for (const [, l, o, u] of p.ol) { const f = dv(o, u); if (f == null || l < 0) continue; const x = root(p.l, l), y = inv(f) - inv(p.f), s = (S[`${p.k}|${p.m}`] ??= [0, 0, 0]); if (Math.abs(y) > 1) continue; s[0] += x * x; s[1] -= x * y; s[2]++; } }
+  const out = { ...STEP, ...old };
+  for (const [g, [a, b, n]] of Object.entries(S)) { if (!out[g] && n < 20) continue; const hold = out[g] ? 0.5 : 0, v = (b + hold * (out[g] || 0)) / (a + hold); if (v > 0) out[g] = Math.round(v * 1000) / 1000; }
+  return out;
+}
+/**
+ * Books that stood still while the rest of the market moved at least 2.5 points since the last check.
+ * Returns { book: [side that gained, how far, when it was first seen] } and tallies who was slow.
+ */
+export function slowBooks(was, now, k, m, books, at, steps, tally) {
+  const a = quotes(was), b = quotes(now), out = {};
+  for (const bk of books) {
+    const x = a.find((q) => q[0] === bk), y = b.find((q) => q[0] === bk); if (!x || !y) continue;
+    const same = x[1] === y[1] && x[2] === y[2] && x[3] === y[3], p0 = market(a, k, m, y[1], bk, steps), p1 = market(b, k, m, y[1], bk, steps); if (!p0 || !p1 || p1.n < 3 || p0.n < 3) continue;
+    const move = p1.p - p0.p, kept = was.sl?.[bk];
+    if (Math.abs(move) >= 0.025) { if (tally) { const t = (tally[bk] ??= [0, 0]); t[0]++; if (same) t[1]++; } if (same) out[bk] = [move > 0 ? 0 : 1, Math.round(Math.abs(move) * 1000) / 1000, at]; }
+    else if (same && kept && at - kept[2] < 3 * 36e5) out[bk] = kept;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+export const RULES = { ev: 0.02, max: 0.1, min: -180, long: 200, books: 4 };
+export const KIND = { slow: 'Slow book', num: 'Better number', price: 'Better price', line: 'Game line' };
+function best(q, k, m, books, steps, sl, lag, ok) {
+  let top = null;
+  for (const [bk, l, o, u] of q) {
+    if (!books.includes(bk) || lag?.includes(bk)) continue;
+    let r; for (const s of [0, 1]) { const a = s ? u : o; if (a == null || dec(a) < dec(RULES.min) || dec(a) > dec(RULES.long)) continue;
+      r ??= market(q, k, m, l, bk, steps); if (!r || r.n < RULES.books) break;
+      const fair = s ? 1 - r.p : r.p, ev = fair * dec(a) - 1; if (ev < RULES.ev || ev > RULES.max) continue; // far better than everyone is usually an old price
+      const sharp = r.sharp == null ? null : (s ? 1 - r.sharp : r.sharp) * dec(a) - 1; if (sharp == null ? r.n < 5 : sharp <= 0) continue;
+      const x = { bk, l, s, price: a, fair, ev, n: r.n, sharp, slow: sl?.[bk]?.[0] === s ? sl[bk] : null, score: ev / (dec(a) - 1) }; if (ok && !ok(x)) continue;
+      if (!top || x.score > top.score) top = x; }
+  }
+  return top;
+}
+/**
+ * The one list: player props and game lines together. A play needs a price at least 2% better than the rest of the market,
+ * sharp books on the same side, and history that doesn't disagree. Kinds of play that keep losing to the closing price are held back.
+ */
+export function topPlays(b, { books, sig = {}, now = Date.now(), shadow = false } = {}) {
+  const all = [], open = (id) => { const e = b.ev[id]; return e && !e.st && Date.parse(e.t) > now; }, fresh = (at) => now - Date.parse(at) < 2.5 * 36e5, push = (x, base) => { const held = !!sig.kinds?.[base.kind]?.off; if (!held || shadow) all.push({ ...x, ...base, held, units: dec(x.price) <= 2.1 ? 0.5 : 0.25 }); };
+  for (const p of b.props) {
+    if (p.off || p.lv || p.alt || p.fe || p.inj || p.to || !p.tm || p.lu?.[0] === 'bench' || p.n < 10 || p.q == null || p.f == null || p.nb + (p.ol?.length || 0) < 5 || !open(p.e) || !fresh(p.at)) continue;
+    const q = quotes(p), x = best(q, p.k, p.m, books, sig.steps, p.sl, b.ev[p.e].lag, (y) => (y.s ? p.f - p.q : p.q - p.f) >= 0); if (!x) continue;
+    push(x, { id: p.i, p, k: p.k, e: p.e, m: p.m, main: p.l, hist: Math.abs(p.q - p.f), at: p.at, kind: x.slow ? 'slow' : x.l !== p.l ? 'num' : 'price' });
+  }
+  const G = {}; for (const x of b.lines || []) if (open(x.e) && fresh(x.at) && !(x.m === 'h2h' && Object.values(x.bk).some((y) => y.length > 2))) (G[x.e + '|' + x.m] ??= []).push(x);
+  for (const xs of Object.values(G)) {
+    const e = b.ev[xs[0].e], m = xs[0].m, main = [...xs].sort((x, y) => y.mn - x.mn)[0], q = xs.flatMap((x) => quotes({ bk: x.bk, l: x.l })), sl = xs.reduce((o, x) => ({ ...o, ...x.sl }), {});
+    // Football lands on some margins far more than others, so a worse spread than everyone else's is never called a bargain.
+    const x = best(q, e.k, m, books, sig.steps, sl, e.lag, (y) => m !== 'spreads' || (y.s ? y.l <= main.l : y.l >= main.l)); if (!x) continue;
+    push(x, { id: `gl:${xs[0].e}:${m}:${x.l}`, k: e.k, e: xs[0].e, m, main: main.l, hist: null, at: main.at, kind: x.slow ? 'slow' : 'line' });
+  }
+  const signals = (x) => 1 + (x.sharp > 0) + (x.hist > 0.01) + !!x.slow; for (const x of all) x.agree = signals(x);
+  all.sort((x, y) => x.held - y.held || y.agree - x.agree || y.score - x.score);
+  const who = new Set(), games = {}, out = []; // one per player, two per game
+  for (const x of all) { const w = x.e + (x.p ? x.p.p : x.m); if (who.has(w) || (games[x.e] || 0) >= 2) continue; who.add(w); games[x.e] = (games[x.e] || 0) + 1; out.push(x); }
+  return out;
+}
+/** Expected return of a price taken earlier, judged by the rest of the market's last prices before the game. Null when it can't be judged. */
+export function closing(b, x, steps) {
+  let q, k = x.k, t = Date.parse(b.ev[x.e]?.t);
+  if (x.id.startsWith('gl:')) { const xs = (b.lines || []).filter((y) => y.e === x.e && y.m === x.m); if (!xs.length || t - Date.parse(xs[0].at) > 3 * 36e5) return null; q = xs.flatMap((y) => quotes({ bk: y.bk, l: y.l })); }
+  else { const p = (b.all || b.props).find((y) => y.i === x.id); if (!p || p.off || p.lv || t - Date.parse(p.at) > 3 * 36e5) return null; q = quotes(p); }
+  const r = market(q, k, x.m, x.l, x.bk, steps); return !r || r.n < 3 ? null : (x.s ? 1 - r.p : r.p) * dec(x.price) - 1;
+}
+/** Totals per kind of play: [plays judged at the close, sum, sum of squares, beat it, graded, won, profit]. */
+export function tallyPlays(list) {
+  const o = {}; for (const x of list) for (const g of [x.kind, 'book ' + x.bk]) { const t = (o[g] ??= [0, 0, 0, 0, 0, 0, 0]); if (x.clv != null) { t[0]++; t[1] += x.clv; t[2] += x.clv ** 2; if (x.clv > 0) t[3]++; } if (x.r === 'win' || x.r === 'loss') { t[4]++; t[5] += x.r === 'win' ? 1 : 0; t[6] += x.r === 'win' ? dec(x.price) - 1 : -1; } } return o;
+}
+/** Hold back a kind once 100 plays show it losing to the closing price by more than luck explains. It keeps being graded, so it can come back. */
+export function judge(report) {
+  const kinds = {}, books = {};
+  for (const d of Object.values(report)) for (const [g, t] of Object.entries(d.plays || {})) { const o = g.startsWith('book ') ? books : kinds, x = (o[g.replace('book ', '')] ??= { t: [0, 0, 0, 0, 0, 0, 0] }); t.forEach((v, i) => (x.t[i] += v)); }
+  for (const x of Object.values(kinds)) { const [n, s, q] = x.t, m = s / n, se = Math.sqrt(Math.max(0, q / n - m * m) / n); if (n >= 100 && m + 1.28 * se < 0) x.off = 1; }
+  return { kinds, books };
+}

@@ -95,3 +95,14 @@ dialog{transition:transform .22s cubic-bezier(.2,.9,.3,1)}dialog.drag{transition
 .lhead,.lines .grid{display:grid;grid-template-columns:minmax(0,1fr) 72px 72px 72px;gap:6px;align-items:center}.lhead{padding:12px 12px 6px;text-align:center}.lhead span:first-child{text-align:left}.lines .grid{padding:0 12px 12px}.tm{font-weight:600;font-size:15px;line-height:1.25;overflow-wrap:anywhere}
 .cell{min-height:50px;border-radius:12px;background:var(--fill);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:14px;line-height:1.25}.cell b{font-size:15px}.cell.none{color:var(--dim)}.cell.good{background:var(--gobg);color:var(--go);font-weight:700}.cell.lost{color:var(--dim)}.cell:active{opacity:.7}
 .gm{flex:none;min-width:62px;text-align:center;background:var(--fill);border-radius:12px;padding:8px 10px;font-size:14px}.gm small{display:block;color:var(--dim);white-space:nowrap}.chip.good{background:var(--gobg);color:var(--go);border-color:transparent}
+/* Top plays */
+.play .phd{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.play .phd>span:first-child{min-width:0}.kind{flex:none;font-size:13px;font-weight:600;color:var(--dim);border:1px solid var(--line);border-radius:7px;padding:2px 8px;white-space:nowrap}
+.deal{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin-top:12px}.play .bet{margin:0;font-size:21px;line-height:1.2;min-width:0}.play .odds b{font-size:22px}
+.trio{display:grid;grid-template-columns:repeat(3,1fr);margin-top:14px;padding:10px 0;border:solid var(--line);border-width:1px 0}.trio>span+span{border-left:1px solid var(--line);padding-left:14px}.trio b{display:block;font-size:17px;line-height:1.3}.trio small{font-size:13px;color:var(--dim)}
+.sigs{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:12px;font-size:13px;color:var(--dim)}.sigs>span{display:inline-flex;align-items:center;gap:5px}.sigs svg{width:15px;height:15px;stroke-width:3;color:var(--go)}.sigs i{width:7px;height:7px;margin:0 4px;border-radius:50%;border:1.5px solid var(--dim);opacity:.6}.sigs .yes{color:var(--ink);font-weight:600}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.flip{display:flex;gap:16px}.flip button{min-height:44px;color:var(--dim)!important;font-weight:600}.flip [aria-pressed=true]{color:var(--ink)!important;box-shadow:inset 0 -2px var(--go)}
+.big{font-size:24px;margin:2px 0 14px}.sect{font-size:15px;letter-spacing:0;color:var(--dim);font-weight:600;margin:20px 0 8px}.card{border-radius:16px}.ghead>.dim{white-space:nowrap}
+.bet[hidden]{display:none}.item[data-more]>span:first-child,.item[data-act=games]>span:first-child,.item[data-gl]>span:first-child{flex:1;min-width:0}.item>span:first-child:not(.av):not(.dot){flex:1;min-width:0}
+.gbtn{display:flex;align-items:center;gap:7px;background:none}.gbtn svg{width:18px;height:18px}.gbtn b{color:var(--go)}
+#sheet .sigs{margin-bottom:22px}

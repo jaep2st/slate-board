@@ -47,6 +47,7 @@ jobs:
           V=$(git rev-parse --short=12 HEAD); echo "$V" > out/version.txt # new file names each version, so phones never mix old and new
           sed -i "s/app\.js\"/app.js?v=$V\"/; s/app\.css\"/app.css?v=$V\"/" out/index.html
           sed -i "s#'\./live\.js'#'./live.js?v=$V'#; s#'\./core\.js'#'./core.js?v=$V'#; s/^const BUILD = 'dev'/const BUILD = '$V'/" out/app.js
+          sed -i "s#'\./edge\.js'#'./edge.js?v=$V'#" out/app.js; sed -i "s#'\./core\.js'#'./core.js?v=$V'#" out/edge.js
           cd out
           git init -q -b gh-pages
           git config user.name "props-board"

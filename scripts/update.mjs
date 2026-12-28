@@ -4,6 +4,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS, PRIOR_FIRST } from './config.mjs';
 import { view, pickBest, pickLong, pickSteady, pickLines, gradeLine, isStrong, bigPlays, gradePlay } from '../site/core.js';
+import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge } from '../site/edge.js';
 import { etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
@@ -82,6 +83,7 @@ async function refreshSchedule(k, s) {
 }
 
 const late = {}; // event key -> 'pre' or 'live' prices
+const lagging = {}, ages = {};
 const freshL = {}; // sport -> Map(event id -> game lines)
 const fresh = {}; // sport -> Map(event id -> rows)
 async function refreshOdds(k, s) {
@@ -119,6 +121,9 @@ async function refreshOdds(k, s) {
     if (!(t > NOW) || etDate(t) > addDays(today, 1)) continue; // otherwise never take in-play prices
     d.ev[id] ||= { id, t: iso(t), h: d.nm?.[ev.home_team_key] || ev.home_team, a: d.nm?.[ev.away_team_key] || ev.away_team, ...ids(ev) };
     d.ev[id].t = iso(t);
+    // A book whose newest price here is much older than everyone else's is lagging in the feed, not at the window.
+    const upd = (ev.bookmakers || []).map((b) => [b.key, Math.max(0, ...(b.markets || []).flatMap((m) => [m.last_update, ...(m.outcomes || []).map((o) => o.last_seen_at)]).map((x) => Date.parse(x) || 0))]).filter((x) => x[1]), ts = upd.map((x) => x[1]).sort((x, y) => x - y), mid = ts[ts.length >> 1];
+    lagging[k + ':' + id] = upd.filter((x) => mid - x[1] > 36e5).map((x) => x[0]); for (const [b, x] of upd) (ages[b] ||= []).push((NOW - x) / 6e4);
     const gl = readLines(ev, NOW, k.startsWith('soccer')); if (gl.length) freshL[k].set(id, gl);
     const r = readEvent(ev, s, NOW);
     if (r.length) fresh[k].set(id, r);
@@ -307,6 +312,7 @@ const boards = {};
 const loadBoard = (d) => (boards[d] ||= readJson(f('boards', d + '.json'), { date: d, ev: {}, props: [] }));
 
 let tune = {};
+const sig = {}; // what the discrepancy finder has learned: value of a line step, slow books, record by kind
 const tuneFor = (k, m, long) => { const n = SPORTS[k].name; return long ? tune[n + '|long']?.t ?? 1 : tune[n + '|' + m]?.t ?? tune[n]?.t ?? 1; };
 function describe(row, k, e, ix) {
   const s = SPORTS[k], spec = s.markets[row.mk], log = findLog(ix, row.pid, row.player, e) || [];
@@ -350,16 +356,21 @@ function buildBoards(active) {
     for (const [id, rows] of fresh[k] || []) {
       const e = ix.byId.get(id) || loadDb(k).ev[id], date = etDate(e.t), key = `${k}:${id}`;
       for (const d of dates) if (d !== date && boards[d].ev[key]) { delete boards[d].ev[key]; boards[d].props = boards[d].props.filter((p) => p.e !== key); } // game moved
-      const b = loadBoard(date), now = rows.map((r) => describe(r, k, e, ix)).filter((p) => !p.alt || p.sn?.[0]), ids = new Set(now.map((p) => p.i)), was = new Map(b.props.filter((p) => p.nt).map((p) => [p.i, p.nt]));
+      const b = loadBoard(date), now = rows.map((r) => describe(r, k, e, ix)).filter((p) => !p.alt || p.sn?.[0]), ids = new Set(now.map((p) => p.i)), was = new Map(b.props.filter((p) => p.nt).map((p) => [p.i, p.nt])), before = new Map(b.props.filter((p) => p.e === key).map((p) => [p.i, p]));
+      for (const p of now) { const o = before.get(p.i); if (o && !p.alt && !p.fe && !o.lv && !p.lv && NOW - Date.parse(o.at) < 3 * H) { const sl = slowBooks(o, p, k, p.m, DEFAULT_BOOKS, NOW, sig.steps, sig.speed); if (sl) p.sl = sl; } }
       for (const p of now) if (was.has(p.i)) p.nt = was.get(p.i);
       const old = b.props.filter((p) => !late[key] && p.e === key && !ids.has(p.i)).map((p) => ({ ...p, off: 1 })); // line taken down
       b.ev[key] = { k, h: e.h, a: e.a, t: e.t, hb: ix.abbr[e.h], ab: ix.abbr[e.a], ...(b.ev[key]?.f1 ? { f1: b.ev[key].f1, seen: b.ev[key].seen, fv: b.ev[key].fv } : {}), ...(late[key] ? { late: late[key], mix: 1 } : {}) };
-      b.props = b.props.filter((p) => p.e !== key).concat(now, old);
+      if (lagging[key]?.length) b.ev[key].lag = lagging[key]; b.props = b.props.filter((p) => p.e !== key).concat(now, old);
     }
     for (const [id, rows] of freshL[k] || []) {
       const e = ix.byId.get(id) || loadDb(k).ev[id], date = etDate(e.t), key = `${k}:${id}`, b = loadBoard(date);
       b.ev[key] ||= { k, h: e.h, a: e.a, t: e.t, hb: ix.abbr[e.h], ab: ix.abbr[e.a] };
-      b.lines = (b.lines || []).filter((x) => x.e !== key).concat(rows.map((x) => ({ i: `gl:${key}:${x.m}:${x.l}`, e: key, ...x, at: iso(NOW) })));
+      const before = new Map((b.lines || []).filter((x) => x.e === key).map((x) => [x.i, x]));
+      b.lines = (b.lines || []).filter((x) => x.e !== key).concat(rows.map((x) => {
+        const y = { i: `gl:${key}:${x.m}:${x.l}`, e: key, ...x, at: iso(NOW) }, o = before.get(y.i), two = Object.values(y.bk).every((z) => z.length < 3);
+        const sl = o && two && NOW - Date.parse(o.at) < 3 * H ? slowBooks(o, y, k, y.m, DEFAULT_BOOKS, NOW, sig.steps, sig.speed) : null; if (sl) y.sl = sl; return y; }));
+      if (lagging[key]?.length) b.ev[key].lag = lagging[key];
     }
     // Refresh history on props that are waiting for tip, and grade finished ones.
     for (const d of dates) for (const [key, be] of Object.entries(boards[d].ev)) {
@@ -438,6 +449,23 @@ function gradeEarly(b) {
 }
 
 /** How the edges have done, by size. Uses the last price seen before the game. */
+/** Write down every top play the first time it shows, then grade it against the closing price and the result. */
+function logPlays(dates) {
+  for (const d of dates) {
+    const b = boards[d]; b.pk ||= [];
+    if (d >= today) { const have = new Set(b.pk.map((x) => x.id.replace(/:[-\d.]+$/, '') + x.s));
+      for (const x of topPlays(b, { books: DEFAULT_BOOKS, sig, now: NOW, shadow: true })) if (NOW - Date.parse(x.at) < H && !have.has(x.id.replace(/:[-\d.]+$/, '') + x.s))
+        b.pk.push({ id: x.id, e: x.e, k: x.k, m: x.m, s: x.s, l: x.l, bk: x.bk, price: x.price, fair: r3(x.fair), ev: r3(x.ev), kind: x.kind, agree: x.agree, ...(x.held ? { held: 1 } : {}), at: iso(NOW) }); }
+    for (const x of b.pk) {
+      const e = b.ev[x.e]; if (!e || !(Date.parse(e.t) <= NOW)) continue;
+      if (x.clv === undefined) { const c = closing(b, x, sig.steps); x.clv = c == null ? null : r3(c); }
+      if (x.r) continue; if (e.st === 'x') { x.r = 'void'; continue; }
+      if (x.id.startsWith('gl:')) { if (e.sc) x.r = gradeLine(x.m, x.l, x.s, e.sc); continue; }
+      const res = b.props.find((p) => p.i === x.id)?.res; if (res != null) x.r = res === 'dnp' ? 'void' : res === x.l ? 'push' : res > x.l === !x.s ? 'win' : 'loss';
+    }
+  }
+}
+
 /** The game-line prices the board would have flagged, at the last price before each game. */
 function gradeLines(b) {
   const out = [0, 0, 0, 0];
@@ -593,18 +621,22 @@ async function main() {
   }
   const report = readJson(f('report.json'), {});
   tune = learn(report);
+  Object.assign(sig, readJson(f('signals.json'), {}), judge(report)); sig.speed ||= {}; sig.steps = fitSteps(Object.values(boards).flatMap((b) => b.props), sig.steps);
   active0 = active;
   const dates = buildBoards(active);
   await attempt('Final scores', () => teamForm(dates));
   nightSnapshot();
+  logPlays(dates);
   lockBig();
   for (const d of dates) {
     const b = boards[d];
     if (!b.props.length && !b.lines?.length) continue;
     save(f('boards', d + '.json'), b);
-    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); if (state.cards?.[d]) report[d].card = gradeCard(d); }
+    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
   }
   save(f('report.json'), report);
+  Object.assign(sig, judge(report)); save(f('signals.json'), sig);
+  { const med = (a) => Math.round(a.sort((x, y) => x - y)[a.length >> 1]), pk = [...dates].flatMap((d) => boards[d].pk || []); console.log(`Quote age, minutes: ${Object.entries(ages).map(([b, a]) => b + ' ' + med(a)).join(', ')}`); console.log(`Top plays logged: ${pk.length}, ${JSON.stringify(pk.reduce((o, x) => ((o[x.kind] = (o[x.kind] || 0) + 1), o), {}))}. Lagging: ${Object.values(lagging).flat().length}. Moves seen: ${JSON.stringify(sig.speed)}`); }
   save(f('tune.json'), learn(report));
   save(f('lineups.json'), lineups);
   await sendAlerts();

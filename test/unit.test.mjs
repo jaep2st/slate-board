@@ -129,3 +129,29 @@ test('game lines grade from the final score', () => {
   assert.equal(gdl('h2h', 0, 0, [3, 2]), 'win'); assert.equal(gdl('h2h', 0, 1, [3, 2]), 'loss'); assert.equal(gdl('h2h', 0, 2, [2, 2]), 'win');
   assert.equal(gdl('spreads', -3, 0, [23, 20]), 'push'); assert.equal(gdl('spreads', -3.5, 1, [23, 20]), 'win'); assert.equal(gdl('totals', 43.5, 0, [23, 20]), 'loss'); assert.equal(gdl('totals', 43.5, 1, [23, 20]), 'win');
 });
+
+import * as Ed from '../site/edge.js';
+import { BOOKS as CB } from '../scripts/config.mjs';
+test('page and updater weigh books the same', () => { for (const k in CB) assert.equal(Ed.WEIGHT[k] || 1, CB[k].w, k); });
+const soft = (over = {}) => ({ i: 'basketball_nba:9:x:player_points', k: 'basketball_nba', e: 'g', p: 'A B', tm: 'T', m: 'player_points', l: 25.5, n: 30, nb: 5, f: 0.5, q: 0.53, at: new Date().toISOString(), bk: { pinnacle: [-110, -110], novig: [-104, -104], draftkings: [-110, -110], betmgm: [-112, -108], fanduel: [-110, -110] }, ol: [], ...over });
+const bd = (p, e = {}) => ({ ev: { g: { k: 'basketball_nba', h: 'T', a: 'U', t: new Date(Date.now() + 36e5).toISOString(), ...e } }, props: [p] }), BB = { books: ['draftkings', 'betmgm', 'fanatics'] };
+test('easier number is flagged only when the odds do not eat it', () => {
+  const a = Ed.topPlays(bd(soft({ ol: [['fanatics', 23.5, -110, -110]] })), BB); assert.equal(a.length, 1); assert.equal(a[0].kind, 'num'); assert.equal(a[0].s, 0); assert.equal(a[0].l, 23.5);
+  assert.equal(Ed.topPlays(bd(soft({ ol: [['fanatics', 23.5, -125, 100]] })), BB).length, 0);
+});
+test('no play when even, against history, lagging, started or held back', () => {
+  const o = { ol: [['fanatics', 23.5, -110, -110]] };
+  assert.equal(Ed.topPlays(bd(soft()), BB).length, 0); assert.equal(Ed.topPlays(bd(soft({ ...o, q: 0.46 })), BB).length, 0);
+  assert.equal(Ed.topPlays(bd(soft(o), { lag: ['fanatics'] }), BB).length, 0); assert.equal(Ed.topPlays(bd(soft(o), { t: new Date(Date.now() - 1e3).toISOString() }), BB).length, 0);
+  assert.equal(Ed.topPlays(bd(soft(o)), { ...BB, sig: { kinds: { num: { off: 1 } } } }).length, 0);
+});
+test('slow book: market moved, one book stood still', () => {
+  const was = soft({ bk: { pinnacle: [-110, -110], novig: [-105, -105], fanduel: [-110, -110], draftkings: [-110, -110], betmgm: [-110, -110] } }), now = soft({ bk: { pinnacle: [-135, 115], novig: [-130, 120], fanduel: [-135, 110], draftkings: [-110, -110], betmgm: [-135, 110] } }), t = {};
+  const s = Ed.slowBooks(was, now, now.k, now.m, ['draftkings', 'betmgm'], 5, undefined, t); assert.deepEqual(Object.keys(s), ['draftkings']); assert.equal(s.draftkings[0], 0); assert.deepEqual(t, { draftkings: [1, 1], betmgm: [1, 0] });
+  const p = Ed.topPlays(bd({ ...now, f: 0.55, q: 0.57, sl: s }), BB)[0]; assert.equal(p.kind, 'slow'); assert.equal(p.bk, 'draftkings'); assert.equal(p.agree, 4);
+});
+test('closing price grades the pick, and steady losers are held back', () => {
+  const b = bd(soft(), { t: new Date().toISOString() }), x = { id: 'basketball_nba:9:x:player_points', k: 'basketball_nba', e: 'g', m: 'player_points', s: 0, l: 25.5, bk: 'fanatics', price: 110 };
+  assert.ok(Math.abs(Ed.closing(b, x) - 0.05) < 0.012);
+  const j = Ed.judge({ a: { plays: { num: [120, -3.6, 0.3, 30, 120, 55, -9], price: [40, -3, 0.5, 5, 40, 15, -9] } } }); assert.equal(j.kinds.num.off, 1); assert.equal(j.kinds.price.off, undefined);
+});
