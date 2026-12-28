@@ -4,7 +4,7 @@ const $ = (q) => document.querySelector(q), esc = (s) => String(s ?? '').replace
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('slate.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('slate.' + k, JSON.stringify(v)); return true; } catch { toast('This browser is blocking saved data'); return false; } } };
 const cfg = { liveCap: 2, ...DEFAULTS, ...store.get('cfg2', {}) };
 let bets = store.get('bets', []), meta = null, report = {}, tune = {}, tab = 'best', date = null, shown = 40, sheet = null, jumped = false, day = null;
-const boards = {}, FD = { gp: 5, side: '', n: 'l10', min: 0, edge: 0, lo: null, hi: null, when: '', market: '', game: '', sort: 'edge' }, F = { by: 'steady', sport: 'all', q: '', lm: '', ...FD, ...store.get('filters', {}) };
+const viewed = new WeakMap(), boards = {}, FD = { gp: 5, side: '', n: 'l10', min: 0, edge: 0, lo: null, hi: null, when: '', market: '', game: '', sort: 'edge' }, F = { by: 'steady', sport: 'all', q: '', lm: '', ...FD, ...store.get('filters', {}) };
 /* Odds range: positions on the slider, with open ends. */
 const ODDS = [null, -1000, -500, -400, -300, -250, -200, -180, -160, -150, -140, -130, -120, -110, 100, 110, 120, 130, 150, 180, 200, 250, 300, 400, 500, 700, 1000, 2000, null], TOP = ODDS.length - 1;
 const RANGES = [[null, null], [-500, -180], [-180, 110], [-130, 130], [100, 200], [200, 500], [500, 1000], [1000, null]];
@@ -32,7 +32,13 @@ const resTag = (p, side) => { const r = result(p.res, p.l, side); return r ? `<s
 const toastEl = $('#toast'); // panels redraw around it, so keep hold of it
 function toast(m) { const t = toastEl; ($('#sheet').open ? $('#sheet') : $('#filters').open ? $('#filters') : document.body).append(t); t.textContent = m; requestAnimationFrame(() => t.classList.add('on')); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2200); }
 async function get(p) { const r = await fetch(`data/${p}?v=${Math.floor(Date.now() / 6e4)}`); if (!r.ok) throw new Error(r.status); return r.json(); }
-async function load1(d, again) { if (again || !boards[d]) try { boards[d] = await get(`boards/${d}.json`); } catch { boards[d] ??= { ev: {}, props: [] }; } return boards[d]; }
+async function load1(d, again) { if (again || !boards[d]) try { boards[d] = await get(`boards/${d}.json`); } catch { boards[d] ??= { ev: {}, props: [] }; } return boards[d].all ? boards[d] : trim(boards[d]); }
+/* Games and leagues switched off. They disappear everywhere on this phone, except bets already logged. */
+cfg.offL ??= []; cfg.offG ??= {};
+const isOff = (id, e) => cfg.offL.includes(e?.k) || !!cfg.offG[id], every = (b) => b.all || b.props;
+function trim(b) { b.all ??= b.props; b.props = b.all.filter((p) => !isOff(p.e, b.ev[p.e])); viewed.delete(b); return b; }
+function saveOff() { store.set('cfg2', cfg); Object.values(boards).forEach(trim); if (cfg.offL.includes(F.sport)) F.sport = 'all'; if (F.game && isOff(F.game, board().ev[F.game])) F.game = ''; }
+const offCount = (b) => Object.entries(b.ev).filter(([id, e]) => isOff(id, e)).length;
 const board = () => boards[date] || { ev: {}, props: [] };
 
 /* Lineup, teammate and minutes flags. */
@@ -79,7 +85,7 @@ function bigCards(b) {
   };
   const html = one('single', 'Big play') + one('parlay', `${x.parlay?.legs.length || 2}-leg parlay`);
   const R = Object.values(report).reduce((a, d) => { for (const k of ['single', 'parlay']) (d.big?.[k] || []).forEach((n, i) => (a[i] += n)); return a; }, [0, 0, 0, 0]);
-  return html || R[0] ? `<h2 style="margin-top:6px">Big plays, +300 and up</h2>${html || '<div class="card">' + empty('No big play today', 'Nothing at +300 or longer beats the fair price right now.') + '</div>'}<p class="dim sm" style="margin-bottom:14px">${R[0] ? `Record: ${R[1]}-${R[0] - R[1]}, ${R[3] > 0 ? '+' : ''}${R[3].toFixed(1)}u at 1u each. ` : ''}Expect to lose about 3 of every 4. Runs of 5 or more losses are normal.</p>` : '';
+  return html || R[0] ? `<h2 style="margin-top:6px">Big plays, +300 and up</h2>${html || '<div class="card">' + (b.big && every(b).length > b.props.length ? empty('Not in your games', 'Today\'s big play is in a game you turned off.') : empty('No big play today', 'Nothing at +300 or longer beats the fair price right now.')) + '</div>'}<p class="dim sm" style="margin-bottom:14px">${R[0] ? `Record: ${R[1]}-${R[0] - R[1]}, ${R[3] > 0 ? '+' : ''}${R[3].toFixed(1)}u at 1u each. ` : ''}Expect to lose about 3 of every 4. Runs of 5 or more losses are normal.</p>` : '';
 }
 function drawLong(head, b) {
   const all = b.props.filter((p) => !p.off && (F.sport === 'all' || p.k === F.sport)).map((p) => view(p)).filter((v) => v.p.np || (v.best != null && dec(v.best) >= 3)), live = (v) => !!(begun(b.ev[v.p.e]) || b.ev[v.p.e].st);
@@ -103,7 +109,7 @@ function drawSteady(head, b) {
     (r[0] ? `<h2>Track record</h2><div class="card stats"><div><b class="num">${r[1]}-${r[0] - r[1]}</b>Top 5 each day</div><div><b class="num">${pct(r[1] / r[0])}</b>Hit rate</div><div><b class="num ${r[3] >= 0 ? 'go' : 'no'}">${r[3] > 0 ? '+' : ''}${r[3].toFixed(1)}u</b>At 1u each</div></div><p class="dim sm" style="margin-top:10px">${r[0] < 100 ? 'Too few to judge yet. Wait for about 100.' : ''}</p>` : '');
 }
 function drawBest() {
-  const b = board(), head = notes() + seg('by', F.by, [['steady', 'Steady'], ['value', 'Value'], ['likely', 'Likely'], ['long', 'Longshots']]) + chips(b);
+  const b = board(), head = notes() + seg('by', F.by, [['steady', 'Steady'], ['value', 'Value'], ['likely', 'Likely'], ['long', 'Longshots']]) + chips(b) + `<button class="see games" data-act="games">${offCount(b) ? `${offCount(b)} game${offCount(b) > 1 ? 's' : ''} off, change` : 'Choose games'}</button>`;
   if (F.by === 'long') return drawLong(head, b);
   if (F.by === 'steady') return drawSteady(head, b);
   const all = b.props.filter((p) => !p.off && (F.sport === 'all' || p.k === F.sport)).map((p) => view(p)), go = (v) => begun(b.ev[v.p.e]) || b.ev[v.p.e].st;
@@ -128,7 +134,6 @@ function notes() {
 }
 
 const NS = { l5: 'Last 5', l10: 'Last 10', season: 'Season' }, rate = (v) => { const x = v[F.n]; return x[1] ? x[0] / x[1] : null; };
-const viewed = new WeakMap();
 /** Every prop worked out once per side, so searching and filtering stay instant. */
 function views(b) {
   const k = [F.side, cfg.no, JSON.stringify(cfg)].join('|'), c = viewed.get(b) || {}; viewed.set(b, c);
@@ -157,21 +162,30 @@ const keep = () => { const { gp, side, n, min, edge, lo, hi, when, sort } = F; s
 const sameView = (v) => Object.keys(FD).filter((k) => k !== 'game' && k !== 'market').every((k) => F[k] === (v[k] ?? FD[k]));
 const viewRow = () => `<div class="scroll slim">${[...VIEWS.map((v, i) => [...v, 'b' + i]), ...mine.map((v, i) => [...v, 'm' + i])].map(([n, v, id]) => `<button class="chip view" data-view="${id}" aria-pressed="${sameView(v)}">${esc(n)}</button>`).join('')}</div>`;
 const liveMarkets = () => { const ids = new Set(liveOn().map(([k]) => k)); return LB().props.filter((p) => ids.has(p.e) && LIVE[p.k]?.m[p.m]?.[1] && canLive(p) && (!LV.f.sport || p.k === LV.f.sport) && !(LIVE[p.k].m[p.m][1] === 'td' && p.l !== 0.5)); };
+let openL = null, only = false;
+function gamesPart(b, live) {
+  const by = {}; for (const [id, e] of Object.entries(b.ev)) if (!live || LIVE[e.k]) (by[e.k] ??= []).push([id, e]);
+  const sw = (key, v, on, name) => `<button class="sw" role="switch" aria-checked="${on}" data-${key}="${esc(v)}" aria-label="${esc(name)}"></button>`;
+  return Object.keys(meta.sports).filter((k) => by[k]).map((k) => { const xs = by[k].sort((x, y) => (x[1].t < y[1].t ? -1 : 1)), on = xs.filter(([id, e]) => !isOff(id, e)).length, lgOn = !cfg.offL.includes(k), open = openL === k;
+    return `<div class="lgr"><div class="lgh"><button data-lgo="${k}" aria-expanded="${open}"><b>${esc(meta.sports[k])}</b><small>${!lgOn ? 'Off every day' : on === xs.length ? `${xs.length} game${xs.length > 1 ? 's' : ''}` : `${on} of ${xs.length} on`}</small>${ico(I.d)}</button>${sw('hk', k, lgOn, `Show ${meta.sports[k]}`)}</div>${open ? xs.map(([id, e]) => `<div class="gm ${isOff(id, e) ? 'gone' : ''}"><span>${game(e)}<small>${when(e)}</small></span>${live || only || isOff(id, e) ? '' : `<button class="solo" data-solo="${esc(id)}" aria-pressed="${F.game === id}">Only this</button>`}${lgOn ? sw('hg', id, !isOff(id, e), `Show ${code(e, false)} at ${code(e, true)}`) : ''}</div>`).join('') : ''}</div>`; }).join('');
+}
 function drawFilters() {
-  const c = ctx(), { f, live } = c, b = board(), box = $('#filters'), y = box.scrollTop, opt = (k, xs) => `<div class="opts ${k === 'min' ? 'tight' : ''}">${xs.map(([v, n]) => `<button class="opt" data-ff="${k}" data-v="${esc(v ?? '')}" aria-pressed="${String(f[k] ?? '') === String(v ?? '')}">${esc(n)}</button>`).join('')}</div>`;
+  const c = ctx(), { f, live } = c, b = live ? LB() : board(), box = $('#filters'), y = box.scrollTop, opt = (k, xs) => `<div class="opts ${k === 'min' ? 'tight' : ''}">${xs.map(([v, n]) => `<button class="opt" data-ff="${k}" data-v="${esc(v ?? '')}" aria-pressed="${String(f[k] ?? '') === String(v ?? '')}">${esc(n)}</button>`).join('')}</div>`;
   const cnt = {}; for (const p of live ? liveMarkets() : b.props) if (live || F.sport === 'all' || p.k === F.sport) { const m = lab(p.k, p.m); cnt[m] = (cnt[m] || 0) + 1; }
   let mk = Object.entries(cnt).sort((x, y) => y[1] - x[1]).map(([m]) => m); const many = mk.length > 14 && !allMk; if (many) mk = mk.slice(0, 12); if (f.market && !mk.includes(f.market)) mk.unshift(f.market);
-  const gs = live ? [] : Object.entries(b.ev).filter(([, e]) => F.sport === 'all' || e.k === F.sport).sort((x, y) => (x[1].t < y[1].t ? -1 : 1)), lo = f.lo == null ? 0 : ODDS.indexOf(f.lo), hi = f.hi == null ? TOP : ODDS.indexOf(f.hi), sp = [...new Set(liveOn().map(([, e]) => e.k))];
+  const lo = f.lo == null ? 0 : ODDS.indexOf(f.lo), hi = f.hi == null ? TOP : ODDS.indexOf(f.hi), sp = [...new Set(liveOn().map(([, e]) => e.k))];
+  const gp = gamesPart(b, live), gnote = '<p class="dim sm" style="margin-top:10px">Tap a league to see its games. Anything you turn off is hidden everywhere in the app. A league stays off until you turn it back on.</p>';
+  if (only) { box.innerHTML = `<div class="bar"><span class="grab"></span><button data-act="allon">All on</button><b>Games</b><button data-act="fclose">Done</button></div><div class="in fin">${gp}${gnote}</div>`; box.scrollTop = y; return; }
   box.innerHTML = `<div class="bar"><span class="grab"></span><button data-act="freset">Reset</button><b>Filters</b><button data-act="fclose">Done</button></div><div class="in fin">
   <h3>Odds <span id="olab">${esc(oddsText(f))}</span></h3><div class="dual" style="--a:${lo / TOP};--b:${hi / TOP}"><i></i><input type="range" min="0" max="${TOP}" value="${lo}" data-r="lo" aria-label="Shortest odds" aria-valuetext="${f.lo ?? 'Any'}"><input type="range" min="0" max="${TOP}" value="${hi}" data-r="hi" aria-label="Longest odds" aria-valuetext="${f.hi ?? 'Any'}"></div>
   <div class="opts">${RANGES.map(([a, z], i) => `<button class="opt" data-range="${i}" aria-pressed="${f.lo === a && f.hi === z}">${esc(oddsText({ lo: a, hi: z }).replace(' and longer', '+'))}</button>`).join('')}</div>${live ? '<p class="dim sm" style="margin-top:8px">On Live this is the odds to hold out for, at set lines.</p>' : ''}
   <h3>Side</h3>${opt('side', [['', 'Both'], ['over', 'Overs'], ['under', 'Unders']])}
   <h3>Games played at least</h3>${opt('gp', [[0, 'Any'], ...[5, 10, 15, 20].map((x) => [x, String(x)])])}
   <h3>Hit rate at least</h3>${opt('min', [[0, 'Any'], ...[50, 60, 70, 80, 90].map((x) => [x, x + '%'])])}<h3>Counting</h3>${opt('n', Object.entries(NS))}
-  ${live ? '' : `<h3>Edge at least</h3>${opt('edge', [[0, 'Any'], [1, '1%'], [2, '2%'], [4, '4%'], [6, '6%']])}<h3>Games</h3>${opt('when', [['', 'All'], ['up', 'Not started'], ['on', 'Started']])}`}
+  ${live ? '' : `<h3>Edge at least</h3>${opt('edge', [[0, 'Any'], [1, '1%'], [2, '2%'], [4, '4%'], [6, '6%']])}<h3>Start</h3>${opt('when', [['', 'All'], ['up', 'Not started'], ['on', 'Started']])}`}
+  <h3>Leagues and games</h3><div class="lgs">${gp}</div>${gnote}
   ${live && sp.length > 1 ? `<h3>Sport</h3>${opt('sport', [['', 'All'], ...sp.map((k) => [k, meta.sports[k]])])}` : ''}
   <h3>Market</h3>${opt('market', [['', 'All'], ...mk.map((m) => [m, m])])}${many ? '<button class="see" data-act="fmk">Show every market</button>' : ''}
-  ${gs.length ? `<h3>Game</h3>${opt('game', [['', 'All'], ...gs.map(([k, e]) => [k, `${code(e, false)} at ${code(e, true)}`])])}` : ''}
   <h3>Sort by</h3>${opt('sort', live ? LSORTS : SORTS)}
   ${live ? '' : `<h3>More</h3><div class="opts"><button class="opt" data-act="no" aria-pressed="${!!cfg.no}">Include “No” scorer bets</button><button class="opt" data-act="copy">Copy top 10</button><button class="opt" data-act="csv">Save CSV</button></div><h3>Your views</h3><div class="opts">${mine.map(([n], i) => `<button class="opt" data-vdel="${i}" aria-label="Delete ${esc(n)}">${esc(n)}${ico(I.x)}</button>`).join('')}<button class="opt" data-act="vsave">Save these filters</button></div>`}
   </div><div class="dock"><button class="btn" data-act="fclose" id="fgo">${go(c)}</button></div>`;
@@ -179,7 +193,7 @@ function drawFilters() {
 }
 const go = (c) => { if (c.live) return 'Show plays'; const n = propRows().length; return n ? `Show ${n.toLocaleString()} bet${n > 1 ? 's' : ''}` : 'No bets match'; };
 /** Redraw whatever is behind the panel. */
-function refilter() { if (tab === 'live') { LV.more = 8; drawLive(true); } else { shown = 40; keep(); drawProps(); } }
+function refilter() { if (tab === 'live') { LV.more = 8; drawLive(true); } else { shown = 40; keep(); draw(); } }
 function setF(k, v) { const { f, live } = ctx(); f[k] = ['min', 'edge', 'gp'].includes(k) ? +v : v; if (live && k !== 'n' && k !== 'sort') LV.typed = {}; if (k === 'sport') f.market = ''; }
 function clearF(k) { const { f, d } = ctx(); if (k === 'odds') f.lo = f.hi = null; else f[k] = d[k]; if (tab === 'live') LV.typed = {}; }
 
@@ -191,15 +205,15 @@ let watch = null;
 function drawList() {
   const b = board(), r = (rowsNow = propRows()); watch?.disconnect();
   $('#list').innerHTML = ([...VIEWS, ...mine].some(([, v]) => ranged(v) && sameView(v)) && !F.market && !F.game ? '' : activeRow({ f: F })) + // a lit view already says what is on
-     (!r.length ? empty(b.props.length ? 'No props match' : 'No props yet', b.props.length ? 'Remove a filter or widen the odds.' : 'Lines show up here as the books post them.') :
-    `<div class="count dim sm"><span>${r.length.toLocaleString()} bet${r.length > 1 ? 's' : ''} · ${NS[F.n].toLowerCase()}${F.gp ? ` · ${F.gp}+ games` : ''}</span>${pill('sort', F.sort, SORTS)}</div><div class="card" id="rows">${r.slice(0, shown).map((v) => row(v, b, F.n)).join('')}</div><div id="end"></div>`);
+     (!r.length ? empty(b.props.length ? 'No props match' : every(b).length ? 'Every game is off' : 'No props yet', b.props.length ? 'Remove a filter or widen the odds.' : every(b).length ? 'Tap Filter to turn games back on.' : 'Lines show up here as the books post them.') :
+    `<div class="count dim sm"><span>${r.length.toLocaleString()} bet${r.length > 1 ? 's' : ''}${offCount(b) ? ` · ${offCount(b)} game${offCount(b) > 1 ? 's' : ''} off` : ''} · ${NS[F.n].toLowerCase()}${F.gp ? ` · ${F.gp}+ games` : ''}</span>${pill('sort', F.sort, SORTS)}</div><div class="card" id="rows">${r.slice(0, shown).map((v) => row(v, b, F.n)).join('')}</div><div id="end"></div>`);
   if (r.length > shown) { watch = new IntersectionObserver((x) => { if (!x[0].isIntersecting) return; const from = shown; shown += 40; $('#rows').insertAdjacentHTML('beforeend', rowsNow.slice(from, shown).map((v) => row(v, b, F.n)).join('')); if (shown >= rowsNow.length) watch.disconnect(); else { watch.unobserve(x[0].target); watch.observe(x[0].target); } }, { rootMargin: '900px' }); watch.observe($('#end')); }
 }
 
 const steady = (p) => (p.sd == null ? '–' : `${p.sd <= Math.max(1, 0.3 * p.av) ? 'Steady' : p.sd <= Math.max(1.5, 0.55 * p.av) ? 'Average' : 'Swingy'}, give or take ${p.sd.toFixed(1)}`);
 const range = ([h, n]) => { if (!n) return '–'; const z = 1.645, q = h / n, d = 1 + (z * z) / n, c = (q + (z * z) / 2 / n) / d, m = (z * Math.sqrt((q * (1 - q)) / n + (z * z) / 4 / n / n)) / d; return `${pct(Math.max(0, c - m))} to ${pct(Math.min(1, c + m))}`; };
 function show(s) { if (!s.open) { s.tabIndex = -1; s.showModal(); s.focus({ preventScroll: true }); if (!history.state?.sheet) history.pushState({ sheet: 1 }, ''); } }
-function openSheet(id, side) { const p = board().props.find((x) => x.i === id); if (!p) return; sheet = { p, n: sheet?.n || 10, side: side ?? view(p).side }; drawSheet(); const s = $('#sheet'); show(s); s.scrollTop = 0; }
+function openSheet(id, side) { const p = every(board()).find((x) => x.i === id); if (!p) return; sheet = { p, n: sheet?.n || 10, side: side ?? view(p).side }; drawSheet(); const s = $('#sheet'); show(s); s.scrollTop = 0; }
 /** The bets on screen, in order, so the detail page can step through them. */
 function line(b) {
   if (tab === 'props') { seq = rowsNow.map((v) => [v.p.i, v.side]); at = seq.findIndex(([i]) => i === b.dataset.open); return; }
@@ -231,7 +245,7 @@ function drawSheet() {
   ${resTag(p, s)}${flags(p)}
   ${roleTags(p)}
   ${details(v, n)}
-  <button class="btn alt" data-player="${esc(p.p)}">All ${esc(p.p)} props</button></div>${begun(e) || v.best == null ? '' : `<form id="bet" class="dock"><label class="sm dim">Odds<input id="bp" inputmode="text" autocomplete="off" value="${am(v.best)}"></label><label class="sm dim">Units<input id="bu" inputmode="decimal" autocomplete="off" value="${v.units >= 0.05 ? v.units.toFixed(2) : '0.25'}"></label><button class="btn">Add to My bets</button></form>`}`;
+  <button class="btn alt" data-player="${esc(p.p)}">All ${esc(p.p)} props</button>${isOff(p.e, e) ? '' : `<button class="btn alt" data-gone="${esc(p.e)}">Turn off ${game(e)}</button>`}</div>${begun(e) || v.best == null ? '' : `<form id="bet" class="dock"><label class="sm dim">Odds<input id="bp" inputmode="text" autocomplete="off" value="${am(v.best)}"></label><label class="sm dim">Units<input id="bu" inputmode="decimal" autocomplete="off" value="${v.units >= 0.05 ? v.units.toFixed(2) : '0.25'}"></label><button class="btn">Add to My bets</button></form>`}`;
 }
 
 /* Bets grade themselves from the board. */
@@ -240,8 +254,8 @@ async function settle() {
   for (const d of new Set(bets.filter((b) => !b.done).map((b) => b.date))) {
     const bd = await load1(d);
     for (const b of bets) { if (b.date !== d || b.done) continue;
-      if (b.legs) { const map = new Map(bd.props.map((x) => [x.i, x.res])), g = gradePlay(b, (i) => map.get(i)); if (g) { b.r = g.r === 'push' ? 'dnp' : g.r; b.done = 1; if (g.r === 'win' && b.legs.some((x) => { const r = map.get(x.i); return r === 'dnp' || r === x.l; })) b.short = g.profit; ch = true; } continue; }
-      const p = bd.props.find((x) => x.i === b.id), e = p && bd.ev[p.e]; if (!p) continue;
+      if (b.legs) { const map = new Map(every(bd).map((x) => [x.i, x.res])), g = gradePlay(b, (i) => map.get(i)); if (g) { b.r = g.r === 'push' ? 'dnp' : g.r; b.done = 1; if (g.r === 'win' && b.legs.some((x) => { const r = map.get(x.i); return r === 'dnp' || r === x.l; })) b.short = g.profit; ch = true; } continue; }
+      const p = every(bd).find((x) => x.i === b.id), e = p && bd.ev[p.e]; if (!p) continue;
       if (begun(e) && b.cl == null && !b.live) { b.cl = p.l; b.cf = p.f == null ? null : b.side ? 1 - p.f : p.f; ch = true; }
       if (p.res != null) { b.res = p.res; b.r = result(p.res, b.line, b.side); b.done = 1; ch = true; } else if (e.st === 'x') { b.r = 'dnp'; b.done = 1; ch = true; } }
   }
@@ -288,7 +302,7 @@ function drawMore() {
 const LV = { full: false, top: 3, typed: {}, typedAt: {}, rows: new Map(), games: {}, box: {}, boxAt: {}, tab: null, pick: '', f: { gp: 5, edge: 0, lo: null, hi: null, side: '', q: '', sport: '', n: 'season', min: 0, odds: 0, market: '', sort: 'edge' }, more: 8, game: null, view: 'open', cat: '', wide: {}, q: '', shown: 15, form: null, at: 0, err: 0 };
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/';
 const LB = () => boards[etNow()] || { ev: {}, props: [] };
-const liveEv = () => Object.entries(LB().ev).filter(([, e]) => LIVE[e.k]);
+const liveAll = () => Object.entries(LB().ev).filter(([, e]) => LIVE[e.k]), liveEv = () => liveAll().filter(([id, e]) => !isOff(id, e));
 const canLive = (p) => !p.alt && !p.np && LIVE[p.k]?.m[p.m];
 const openLiveBets = () => bets.filter((b) => !b.done && !b.legs && b.date === etNow() && LIVE[b.k]?.m[b.m]);
 const livePicks = () => pickBest(LB().props.filter((p) => !p.off && !p.lv && canLive(p)).map((p) => mkView(p, C())), C()).slice(0, 6);
@@ -302,15 +316,15 @@ async function pollLive(now) {
   const grab = async (u) => { const r = await fetch(ESPN + u, { signal: AbortSignal.timeout(12e3) }); if (!r.ok) throw new Error(r.status); return r.json(); };
   try {
     await load1(etNow());
-    const evs = liveEv(), sports = [...new Set(evs.map(([, e]) => e.k))], ymd = etNow().replace(/-/g, '');
+    const evs = liveAll(), sports = [...new Set(evs.map(([, e]) => e.k))], ymd = etNow().replace(/-/g, '');
     await Promise.all(sports.map(async (k) => {
       const j = await grab(`${LIVE[k].path}/scoreboard?limit=100&dates=${ymd}`);
       for (const x of j.events || []) { const g = { ...gameState(k, x.competitions[0], x.status), id: x.id }, m = evs.find(([, e]) => e.k === k && sameGame(g, e)); if (m) LV.games[m[0]] = g; }
     }));
     const first = !LV.ok; if (first) { LV.ok = Date.now(); if (tab === 'live' && !$('#sheet').open) drawLive(); }
     const due = (e) => e && LV.games[e] && LV.games[e].state !== 'pre' && !(LV.games[e].state === 'post' && LV.box[e]?.game.state === 'post');
-    const must = [...new Set([LV.game, LV.pick, ...(liveTab() === 'now' ? [...LV.rows.values()].slice(0, 3).map((x) => x.v.p.e) : []), LV.form?.p.e, ...openLiveBets().map((b) => LB().props.find((p) => p.i === b.id)?.e), ...(liveTab() === 'track' ? livePicks().map((v) => v.p.e) : [])])].filter(due);
-    const rest = liveTab() === 'now' ? evs.map(([e]) => e).filter((e) => due(e) && LV.games[e].state === 'in' && !must.includes(e)).sort((x, y) => (LV.boxAt[x] || 0) - (LV.boxAt[y] || 0)) : [], fresh = rest.filter((e) => !LV.boxAt[e]).length;
+    const must = [...new Set([LV.game, LV.pick, ...(liveTab() === 'now' ? [...LV.rows.values()].slice(0, 3).map((x) => x.v.p.e) : []), LV.form?.p.e, ...openLiveBets().map((b) => every(LB()).find((p) => p.i === b.id)?.e), ...(liveTab() === 'track' ? livePicks().map((v) => v.p.e) : [])])].filter(due);
+    const rest = liveTab() === 'now' ? evs.map(([e]) => e).filter((e) => due(e) && LV.games[e].state === 'in' && !isOff(e, LB().ev[e]) && !must.includes(e)).sort((x, y) => (LV.boxAt[x] || 0) - (LV.boxAt[y] || 0)) : [], fresh = rest.filter((e) => !LV.boxAt[e]).length;
     const got = await Promise.allSettled([...must, ...rest.slice(0, Math.max(3, fresh))].slice(0, 14).map(async (e) => { const k = LB().ev[e].k, b = readSummary(k, await grab(`${LIVE[k].path}/summary?event=${LV.games[e].id}`)); if (b) { LV.box[e] = b; LV.boxAt[e] = Date.now(); } }));
     if (got.length && got.every((x) => x.status === 'rejected')) throw got[0].reason;
     LV.err = 0; LV.ok = Date.now();
@@ -329,7 +343,7 @@ function nowFor(p, line = p.l) {
   const mu = base == null || !fit ? null : td ? (p.l === 0.5 ? -Math.log(1 - Math.min(0.95, base)) : null) : meanOf(fit, p.l, Math.min(0.97, Math.max(0.03, base)));
   let tdx = {};
   if (td && mu) { // role and usual touches, from the player's other props
-    const av = (m) => LB().props.find((x) => x.e === p.e && x.p === p.p && x.m === m)?.av, car = av('player_rush_attempts'), rec = av('player_receptions'), s = who?.s || {}, C1 = car ?? s.car ?? 0, R1 = rec ?? s.rec ?? 0;
+    const av = (m) => every(LB()).find((x) => x.e === p.e && x.p === p.p && x.m === m)?.av, car = av('player_rush_attempts'), rec = av('player_receptions'), s = who?.s || {}, C1 = car ?? s.car ?? 0, R1 = rec ?? s.rec ?? 0;
     tdx = { role: s.att > 5 || av('player_pass_yds') != null ? 'qb' : C1 || R1 ? (C1 >= R1 ? 'run' : 'catch') : null, usual: car != null || rec != null ? (car || 0) + (rec || 0) : null, touches: who ? (car != null ? s.car || 0 : 0) + (rec != null ? s.rec || 0 : 0) : null };
     if (tdx.role === 'qb') tdx.usual = null;
   }
@@ -405,7 +419,7 @@ function drawNow() {
   const on = liveOn(), mine = openLiveBets(), f = LV.f; if (LV.pick && !on.some(([k]) => k === LV.pick)) LV.pick = '';
   if (!on.length) { const nx = liveEv().filter(([k, e]) => !begun(e) && LV.games[k]?.state !== 'post').sort((x, y) => (x[1].t < y[1].t ? -1 : 1))[0]; return LV.ok ? empty('Nothing live right now', nx ? `Next is ${game(nx[1])} at ${when(nx[1])}.` : 'No more NBA or NFL games today.') : empty('Loading', 'Getting live scores.'); }
   const sports = [...new Set(on.map(([, e]) => e.k))]; if (f.sport && !sports.includes(f.sport)) f.sport = '';
-  const bet = mine.map((b) => { const p = LB().props.find((x) => x.i === b.id), n = p && nowFor(p, b.line); if (!n) return ''; const c = n.c && n.g.state === 'in' ? (b.side ? n.c.under : n.c.over) : null; return `<button class="item" data-lp="${esc(p.i)}">${av(p, LB().ev[p.e])}<span><span class="name">${esc(p.p)}</span><span class="l">${esc(pickText(p.m, p.k, b.side, b.line))}</span><span class="m">Has <b>${n.ready ? n.cur : '–'}</b> · ${n.ready ? needs(n, b.line, b.side) : 'Loading'} · ${esc(clock(n.g))}</span></span><span class="hit"><b class="num ${c == null ? '' : c >= 0.5 ? 'go' : 'no'}">${c == null ? '' : pct(c)}</b><small>${c == null ? '' : 'chance'}</small></span></button>`; }).join('');
+  const bet = mine.map((b) => { const p = every(LB()).find((x) => x.i === b.id), n = p && nowFor(p, b.line); if (!n) return ''; const c = n.c && n.g.state === 'in' ? (b.side ? n.c.under : n.c.over) : null; return `<button class="item" data-lp="${esc(p.i)}">${av(p, LB().ev[p.e])}<span><span class="name">${esc(p.p)}</span><span class="l">${esc(pickText(p.m, p.k, b.side, b.line))}</span><span class="m">Has <b>${n.ready ? n.cur : '–'}</b> · ${n.ready ? needs(n, b.line, b.side) : 'Loading'} · ${esc(clock(n.g))}</span></span><span class="hit"><b class="num ${c == null ? '' : c >= 0.5 ? 'go' : 'no'}">${c == null ? '' : pct(c)}</b><small>${c == null ? '' : 'chance'}</small></span></button>`; }).join('');
   if (!LV.full) return `${bet ? `<h2>Your bets</h2><div class="card">${bet}</div>` : ''}<div style="margin-top:14px">${seg('lside', f.side, [['', 'Both'], ['over', 'Overs'], ['under', 'Unders']])}</div><div id="llist">${nowSimple()}</div>`;
   return `${bet ? `<h2>Your bets</h2><div class="card">${bet}</div>` : ''}
   <button class="back" data-act="lfull">${ico(I.l)}Best live chances</button>
@@ -480,7 +494,7 @@ function drawNext() {
 }
 function drawTrack() {
   const mine = openLiveBets(), picks = livePicks().filter((v) => ['in', 'post'].includes(LV.games[v.p.e]?.state) && !mine.some((b) => b.id === v.p.i)), done = liveEv().filter(([k]) => LV.games[k]?.state === 'post');
-  return `${mine.length ? `<h2>Your bets</h2>${mine.map((b) => { const p = LB().props.find((x) => x.i === b.id); return p ? track(p, b.side, b.line, `<span class="tag">${am(b.price)}, ${b.units}u${b.live ? ', live' : ''}</span>`) : ''; }).join('')}` : ''}
+  return `${mine.length ? `<h2>Your bets</h2>${mine.map((b) => { const p = every(LB()).find((x) => x.i === b.id); return p ? track(p, b.side, b.line, `<span class="tag">${am(b.price)}, ${b.units}u${b.live ? ', live' : ''}</span>`) : ''; }).join('')}` : ''}
   ${picks.length ? `<h2>Today's picks</h2>${picks.map((v) => track(v.p, v.side, v.p.l)).join('')}` : ''}${!mine.length && !picks.length ? empty('Nothing to track yet', 'Your bets and today\'s picks show up here once their games start.') : ''}
   ${done.length ? `<h2>Finished</h2><div class="card">${done.map(([k, e]) => `<button class="item" data-lg="${esc(k)}"><span class="dot"></span><span><span class="name">${esc(score(LV.games[k]))}</span><span class="m">${esc(meta.sports[e.k])} · Final</span></span>${ico(I.r)}</button>`).join('')}</div>` : ''}`;
 }
@@ -552,7 +566,7 @@ function drawLiveRows() {
 
 /* The live price check. */
 function openLive(id, side, at) {
-  const p = LB().props.find((x) => x.i === id); if (!p) return;
+  const p = every(LB()).find((x) => x.i === id); if (!p) return;
   const mine = openLiveBets().find((b) => b.id === id), v = mkView(p, C());
   date = etNow(); LV.form = { n: 10, p, side: LIVE[p.k].m[p.m][1] === 'td' ? 0 : side ?? (mine ? mine.side : v.side), line: String(at ?? p.l), odds: '', units: '0.25' };
   drawCheck(); const s = $('#sheet'); show(s); s.scrollTop = 0; pollLive(true);
@@ -574,7 +588,7 @@ function showCheck() {
   const { p, side } = LV.form, line = parseFloat(LV.form.line), odds = parseInt(String(LV.form.odds).replace('+', '')), n = nowFor(p, Number.isFinite(line) ? line : p.l), nba = p.k === 'basketball_nba', okOdds = Math.abs(odds) >= 100;
   $('#lclock').textContent = n ? `${score(n.g)} · ${clock(n.g)}` : 'Waiting for the live score';
   $('#lnow').innerHTML = `<div><b class="num">${n?.ready ? n.cur : '–'}</b>Now</div><div><b class="num">${p.l}</b>${p.lv ? 'Line' : 'Pregame line'}</div><div><b class="num">${nba ? n?.who?.s.min ?? '–' : p.av == null ? '–' : p.av.toFixed(1)}</b>${nba ? 'Minutes' : 'Average'}</div>`;
-  $('#ltiles').innerHTML = LB().props.filter((x) => x.e === p.e && x.p === p.p && canLive(x)).sort((x, y) => rankOf(x.m) - rankOf(y.m)).map((x) => tile([x, nowFor(x)])).join('');
+  $('#ltiles').innerHTML = every(LB()).filter((x) => x.e === p.e && x.p === p.p && canLive(x)).sort((x, y) => rankOf(x.m) - rankOf(y.m)).map((x) => tile([x, nowFor(x)])).join('');
   $('#lwarn').innerHTML = (n?.warn || []).map(([c, t]) => `<span class="tag ${c}">${esc(t)}</span>`).join('');
   $('#ladd').disabled = !(n?.ready && n.g.state === 'in' && okOdds && Number.isFinite(line) && n.cur <= line);
   const box = (c, h, t) => { $('#lres').innerHTML = `<div class="verdict ${c}"><b>${h}</b><span>${t}</span></div>`; };
@@ -626,7 +640,7 @@ async function load() {
   day = etNow(); try { meta = await get('meta.json'); } catch {}
   date ??= day;
   if (meta) await Promise.all([load1(date, true), get('report.json').then((r) => (report = r)).catch(() => {}), get('tune.json').then((r) => (tune = r)).catch(() => {})]);
-  if (meta && date === day && !boards[date].props.length && !jumped) { jumped = true; const n = meta.dates.find((d) => d > day); if (n) { date = n; await load1(n); } }
+  if (meta && date === day && !every(boards[date]).length && !jumped) { jumped = true; const n = meta.dates.find((d) => d > day); if (n) { date = n; await load1(n); } }
   draw(); if (meta && bets.some((b) => !b.done)) { await settle(); if (tab === 'bets') drawBets(); }
 }
 async function copy(t, m) { try { await navigator.clipboard.writeText(t); toast(m); } catch { toast('The browser blocked copying'); } }
@@ -638,7 +652,13 @@ document.addEventListener('click', async (ev) => {
   else if (d.range) { const [lo, hi] = RANGES[+d.range]; Object.assign(ctx().f, { lo, hi }); LV.typed = {}; drawFilters(); dirty = 1; }
   else if (d.fx) { clearF(d.fx); refilter(); }
   else if (d.act === 'freset') { const c = ctx(); Object.assign(c.f, c.d, c.live ? {} : { q: '' }); LV.typed = {}; if ($('#filters').open) { drawFilters(); dirty = 1; } else refilter(); }
-  else if (d.act === 'filters') { allMk = false; drawFilters(); show($('#filters')); $('#filters').scrollTop = 0; }
+  else if (d.act === 'filters' || d.act === 'games') { only = d.act === 'games'; openL = null; allMk = false; drawFilters(); show($('#filters')); $('#filters').scrollTop = 0; }
+  else if (d.lgo) { openL = openL === d.lgo ? null : d.lgo; drawFilters(); }
+  else if (d.hk) { cfg.offL = cfg.offL.includes(d.hk) ? cfg.offL.filter((k) => k !== d.hk) : [...cfg.offL, d.hk]; saveOff(); drawFilters(); dirty = 1; }
+  else if (d.hg) { if (cfg.offG[d.hg]) delete cfg.offG[d.hg]; else cfg.offG[d.hg] = Date.now(); saveOff(); drawFilters(); dirty = 1; }
+  else if (d.solo) { F.game = F.game === d.solo ? '' : d.solo; drawFilters(); dirty = 1; }
+  else if (d.act === 'allon') { cfg.offL = []; cfg.offG = {}; saveOff(); drawFilters(); dirty = 1; }
+  else if (d.gone) { const e = board().ev[d.gone]; cfg.offG[d.gone] = Date.now(); saveOff(); $('#sheet').close(); draw(); toast(`${code(e, false)} at ${code(e, true)} is off`); }
   else if (d.act === 'fclose') $('#filters').close();
   else if (d.act === 'fmk') { allMk = true; drawFilters(); }
   else if (d.view) { const v = (d.view[0] === 'b' ? VIEWS : mine)[+d.view.slice(1)][1], x = b.parentElement.scrollLeft; Object.assign(F, FD, sameView(v) ? {} : v); refilter(); $('.slim').scrollLeft = x; scrollTo(0, 0); }
@@ -739,6 +759,7 @@ for (const s of [$('#sheet'), $('#filters')]) {
 addEventListener('popstate', () => { for (const s of [$('#sheet'), $('#filters')]) if (s.open) s.close(); });
 history.scrollRestoration = 'manual'; if (history.state?.sheet) history.replaceState(null, '');
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshApp(); if (tab === 'live') { if (!document.hidden) pollLive(true); return; } if (document.hidden || !day || $('#sheet').open || tab === 'more') return; if (day !== etNow()) { date = null; load(); } else if (!meta || Date.now() - Date.parse(meta.updated) > 18e5) load(); });
+for (const g in cfg.offG) if (Date.now() - cfg.offG[g] > 6048e5) delete cfg.offG[g]; // forget old games after a week
 try { tab = sessionStorage.getItem('tab') || tab; sessionStorage.removeItem('tab'); } catch {}
 refreshApp();
 load().then(() => { if (tab === 'live') pollLive(true); });
