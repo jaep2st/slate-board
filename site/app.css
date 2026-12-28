@@ -87,3 +87,4 @@ label input{color:var(--ink);font-weight:600;margin-top:4px}
 button{touch-action:manipulation;-webkit-user-select:none;user-select:none}.chip,.opt,.pill,.fbtn,.btn,.x,.tile,.on button,nav button,.seg button{transition:transform .12s,background-color .15s,color .15s}.chip:active,.opt:active,.fbtn:active,.btn:active,.x:active,.tile:active,nav button:active,.pick:active{transform:scale(.965)}
 dialog{transition:transform .22s cubic-bezier(.2,.9,.3,1)}dialog.drag{transition:none}
 .enter{animation:enter .18s ease-out}@keyframes enter{from{opacity:.3}}.fromr{animation:fr .2s ease-out}.froml{animation:fl .2s ease-out}@keyframes fr{from{transform:translateX(36px);opacity:.2}}@keyframes fl{from{transform:translateX(-36px);opacity:.2}}
+.opts.tight{gap:6px}.opts.tight .opt{padding:0 9px}dialog:focus,dialog:focus-visible{outline:none}

@@ -4,7 +4,7 @@ const $ = (q) => document.querySelector(q), esc = (s) => String(s ?? '').replace
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('slate.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('slate.' + k, JSON.stringify(v)); return true; } catch { toast('This browser is blocking saved data'); return false; } } };
 const cfg = { liveCap: 2, ...DEFAULTS, ...store.get('cfg2', {}) };
 let bets = store.get('bets', []), meta = null, report = {}, tune = {}, tab = 'best', date = null, shown = 40, sheet = null, jumped = false, day = null;
-const boards = {}, FD = { side: '', n: 'l10', min: 0, edge: 0, lo: null, hi: null, when: '', market: '', game: '', sort: 'edge' }, F = { by: 'steady', sport: 'all', q: '', lm: '', ...FD, ...store.get('filters', {}) };
+const boards = {}, FD = { gp: 5, side: '', n: 'l10', min: 0, edge: 0, lo: null, hi: null, when: '', market: '', game: '', sort: 'edge' }, F = { by: 'steady', sport: 'all', q: '', lm: '', ...FD, ...store.get('filters', {}) };
 /* Odds range: positions on the slider, with open ends. */
 const ODDS = [null, -1000, -500, -400, -300, -250, -200, -180, -160, -150, -140, -130, -120, -110, 100, 110, 120, 130, 150, 180, 200, 250, 300, 400, 500, 700, 1000, 2000, null], TOP = ODDS.length - 1;
 const RANGES = [[null, null], [-500, -180], [-180, 110], [-130, 130], [100, 200], [200, 500], [500, 1000], [1000, null]];
@@ -139,6 +139,7 @@ function propRows() {
   let r = views(b).filter(({ p }) => (F.sport === 'all' || p.k === F.sport) && (!F.game || p.e === F.game) && (!F.market || lab(p.k, p.m) === F.market) && (!F.when || !live(b.ev[p.e]) === (F.when === 'up')) && (!q || [p.p, b.ev[p.e].h, b.ev[p.e].a].some((x) => x.toLowerCase().includes(q))));
   if (F.side) r = r.filter((v) => v.best != null || Object.values(v.p.bk).some((x) => x[v.side] != null)); // only bets a book actually offers on that side
   if (ranged(F)) r = r.filter((v) => inOdds(F, v.best));
+  if (F.gp) r = r.filter((v) => v.p.n >= F.gp);
   if (F.edge) r = r.filter((v) => v.edge >= F.edge / 100);
   if (F.min) r = r.filter((v) => rate(v) != null && rate(v) >= F.min / 100);
   const none = (v) => (v.best == null ? 1e6 : 0), key = { edge: (v) => none(v) - (v.edge ?? -9), hit: (v) => none(v) - (rate(v) ?? -1) * 1e3 - v[F.n][1], odds: (v) => -(v.best == null ? 0 : dec(v.best)), time: (v) => Date.parse(b.ev[v.p.e].t) }[F.sort];
@@ -147,17 +148,17 @@ function propRows() {
 const pill = (id, cur, opts, on, at = 'f') => `<label class="pill ${on ? 'on' : ''}"><span>${esc(opts.find(([k]) => String(k) === String(cur))?.[1] ?? opts[0][1])}</span>${ico(I.d)}<select data-${at}="${id}" aria-label="${{ n: 'Sample size', min: 'Minimum hit rate', market: 'Market', odds: 'Odds', game: 'Game', sort: 'Sort by', sport: 'Sport', side: 'Overs or unders' }[id]}">${opts.map(([k, n]) => `<option value="${esc(k)}" ${String(k) === String(cur) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
 /* ---------- Filters: one panel for Props and Live ---------- */
 const ctx = () => (tab === 'live' ? { live: 1, f: LV.f, d: LF0 } : { f: F, d: FD });
-const NAMES = { side: (x) => ({ over: 'Overs', under: 'Unders' })[x], min: (x, f) => `${x}%+ ${NS[f.n].toLowerCase()}`, edge: (x) => `${x}%+ edge`, when: (x) => (x === 'up' ? 'Not started' : 'Started'), market: (x) => x, game: (x) => (board().ev[x] ? `${code(board().ev[x], false)} at ${code(board().ev[x], true)}` : 'Game'), sport: (x) => (x === 'all' ? '' : meta.sports[x]) };
+const NAMES = { side: (x) => ({ over: 'Overs', under: 'Unders' })[x], gp: (x) => `${x}+ games`, min: (x, f) => `${x}%+ ${NS[f.n].toLowerCase()}`, edge: (x) => `${x}%+ edge`, when: (x) => (x === 'up' ? 'Not started' : 'Started'), market: (x) => x, game: (x) => (board().ev[x] ? `${code(board().ev[x], false)} at ${code(board().ev[x], true)}` : 'Game'), sport: (x) => (x === 'all' ? '' : meta.sports[x]) };
 /** Filters switched on, as [key, label]. */
-const active = ({ f, live }) => [...(ranged(f) ? [['odds', oddsText(f)]] : []), ...['side', 'min', 'edge', 'market', ...(live ? ['sport'] : ['when', 'game'])].filter((k) => f[k] && f[k] !== 'all').map((k) => [k, NAMES[k](f[k], f)])];
+const active = ({ f, live }) => [...(ranged(f) ? [['odds', oddsText(f)]] : []), ...(f.gp !== 5 ? [['gp', f.gp ? NAMES.gp(f.gp) : 'Any number of games']] : []), ...['side', 'min', 'edge', 'market', ...(live ? ['sport'] : ['when', 'game'])].filter((k) => f[k] && f[k] !== 'all').map((k) => [k, NAMES[k](f[k], f)])];
 const activeRow = (c) => { const x = active(c); return x.length ? `<div class="on">${x.map(([k, n]) => `<button data-fx="${k}" aria-label="Remove ${esc(n)}">${esc(n)}${ico(I.x)}</button>`).join('')}<button class="clear" data-act="freset">Clear all</button></div>` : ''; };
 const tools = (c, id, ph) => { const n = active(c).length; return `<div class="tools"><div class="find">${ico(I.s)}<input type="search" id="${id}" placeholder="${ph}" aria-label="${ph}" value="${esc(c.f.q)}" enterkeyhint="search"></div><button class="fbtn ${n ? 'lit' : ''}" data-act="filters" aria-label="Filters${n ? `, ${n} on` : ''}">${ico(I.f)}${n ? `<b>${n}</b>` : 'Filter'}</button></div>`; };
-const keep = () => { const { side, n, min, edge, lo, hi, when, sort } = F; store.set('filters', { side, n, min, edge, lo, hi, when, sort }); };
+const keep = () => { const { gp, side, n, min, edge, lo, hi, when, sort } = F; store.set('filters', { gp, side, n, min, edge, lo, hi, when, sort }); };
 const sameView = (v) => Object.keys(FD).filter((k) => k !== 'game' && k !== 'market').every((k) => F[k] === (v[k] ?? FD[k]));
 const viewRow = () => `<div class="scroll slim">${[...VIEWS.map((v, i) => [...v, 'b' + i]), ...mine.map((v, i) => [...v, 'm' + i])].map(([n, v, id]) => `<button class="chip view" data-view="${id}" aria-pressed="${sameView(v)}">${esc(n)}</button>`).join('')}</div>`;
 const liveMarkets = () => { const ids = new Set(liveOn().map(([k]) => k)); return LB().props.filter((p) => ids.has(p.e) && LIVE[p.k]?.m[p.m]?.[1] && canLive(p) && (!LV.f.sport || p.k === LV.f.sport) && !(LIVE[p.k].m[p.m][1] === 'td' && p.l !== 0.5)); };
 function drawFilters() {
-  const c = ctx(), { f, live } = c, b = board(), box = $('#filters'), y = box.scrollTop, opt = (k, xs) => `<div class="opts">${xs.map(([v, n]) => `<button class="opt" data-ff="${k}" data-v="${esc(v ?? '')}" aria-pressed="${String(f[k] ?? '') === String(v ?? '')}">${esc(n)}</button>`).join('')}</div>`;
+  const c = ctx(), { f, live } = c, b = board(), box = $('#filters'), y = box.scrollTop, opt = (k, xs) => `<div class="opts ${k === 'min' ? 'tight' : ''}">${xs.map(([v, n]) => `<button class="opt" data-ff="${k}" data-v="${esc(v ?? '')}" aria-pressed="${String(f[k] ?? '') === String(v ?? '')}">${esc(n)}</button>`).join('')}</div>`;
   const cnt = {}; for (const p of live ? liveMarkets() : b.props) if (live || F.sport === 'all' || p.k === F.sport) { const m = lab(p.k, p.m); cnt[m] = (cnt[m] || 0) + 1; }
   let mk = Object.entries(cnt).sort((x, y) => y[1] - x[1]).map(([m]) => m); const many = mk.length > 14 && !allMk; if (many) mk = mk.slice(0, 12); if (f.market && !mk.includes(f.market)) mk.unshift(f.market);
   const gs = live ? [] : Object.entries(b.ev).filter(([, e]) => F.sport === 'all' || e.k === F.sport).sort((x, y) => (x[1].t < y[1].t ? -1 : 1)), lo = f.lo == null ? 0 : ODDS.indexOf(f.lo), hi = f.hi == null ? TOP : ODDS.indexOf(f.hi), sp = [...new Set(liveOn().map(([, e]) => e.k))];
@@ -165,6 +166,7 @@ function drawFilters() {
   <h3>Odds <span id="olab">${esc(oddsText(f))}</span></h3><div class="dual" style="--a:${lo / TOP};--b:${hi / TOP}"><i></i><input type="range" min="0" max="${TOP}" value="${lo}" data-r="lo" aria-label="Shortest odds" aria-valuetext="${f.lo ?? 'Any'}"><input type="range" min="0" max="${TOP}" value="${hi}" data-r="hi" aria-label="Longest odds" aria-valuetext="${f.hi ?? 'Any'}"></div>
   <div class="opts">${RANGES.map(([a, z], i) => `<button class="opt" data-range="${i}" aria-pressed="${f.lo === a && f.hi === z}">${esc(oddsText({ lo: a, hi: z }).replace(' and longer', '+'))}</button>`).join('')}</div>${live ? '<p class="dim sm" style="margin-top:8px">On Live this is the odds to hold out for, at set lines.</p>' : ''}
   <h3>Side</h3>${opt('side', [['', 'Both'], ['over', 'Overs'], ['under', 'Unders']])}
+  <h3>Games played at least</h3>${opt('gp', [[0, 'Any'], ...[5, 10, 15, 20].map((x) => [x, String(x)])])}
   <h3>Hit rate at least</h3>${opt('min', [[0, 'Any'], ...[50, 60, 70, 80, 90].map((x) => [x, x + '%'])])}<h3>Counting</h3>${opt('n', Object.entries(NS))}
   ${live ? '' : `<h3>Edge at least</h3>${opt('edge', [[0, 'Any'], [1, '1%'], [2, '2%'], [4, '4%'], [6, '6%']])}<h3>Games</h3>${opt('when', [['', 'All'], ['up', 'Not started'], ['on', 'Started']])}`}
   ${live && sp.length > 1 ? `<h3>Sport</h3>${opt('sport', [['', 'All'], ...sp.map((k) => [k, meta.sports[k]])])}` : ''}
@@ -178,7 +180,7 @@ function drawFilters() {
 const go = (c) => { if (c.live) return 'Show plays'; const n = propRows().length; return n ? `Show ${n.toLocaleString()} bet${n > 1 ? 's' : ''}` : 'No bets match'; };
 /** Redraw whatever is behind the panel. */
 function refilter() { if (tab === 'live') { LV.more = 8; drawLive(true); } else { shown = 40; keep(); drawProps(); } }
-function setF(k, v) { const { f, live } = ctx(); f[k] = k === 'min' || k === 'edge' ? +v : v; if (live && k !== 'n' && k !== 'sort') LV.typed = {}; if (k === 'sport') f.market = ''; }
+function setF(k, v) { const { f, live } = ctx(); f[k] = ['min', 'edge', 'gp'].includes(k) ? +v : v; if (live && k !== 'n' && k !== 'sort') LV.typed = {}; if (k === 'sport') f.market = ''; }
 function clearF(k) { const { f, d } = ctx(); if (k === 'odds') f.lo = f.hi = null; else f[k] = d[k]; if (tab === 'live') LV.typed = {}; }
 
 function drawProps() {
@@ -190,13 +192,13 @@ function drawList() {
   const b = board(), r = (rowsNow = propRows()); watch?.disconnect();
   $('#list').innerHTML = ([...VIEWS, ...mine].some(([, v]) => ranged(v) && sameView(v)) && !F.market && !F.game ? '' : activeRow({ f: F })) + // a lit view already says what is on
      (!r.length ? empty(b.props.length ? 'No props match' : 'No props yet', b.props.length ? 'Remove a filter or widen the odds.' : 'Lines show up here as the books post them.') :
-    `<div class="count dim sm"><span>${r.length.toLocaleString()} bet${r.length > 1 ? 's' : ''} · ${NS[F.n].toLowerCase()} hit rate</span>${pill('sort', F.sort, SORTS)}</div><div class="card" id="rows">${r.slice(0, shown).map((v) => row(v, b, F.n)).join('')}</div><div id="end"></div>`);
+    `<div class="count dim sm"><span>${r.length.toLocaleString()} bet${r.length > 1 ? 's' : ''} · ${NS[F.n].toLowerCase()}${F.gp ? ` · ${F.gp}+ games` : ''}</span>${pill('sort', F.sort, SORTS)}</div><div class="card" id="rows">${r.slice(0, shown).map((v) => row(v, b, F.n)).join('')}</div><div id="end"></div>`);
   if (r.length > shown) { watch = new IntersectionObserver((x) => { if (!x[0].isIntersecting) return; const from = shown; shown += 40; $('#rows').insertAdjacentHTML('beforeend', rowsNow.slice(from, shown).map((v) => row(v, b, F.n)).join('')); if (shown >= rowsNow.length) watch.disconnect(); else { watch.unobserve(x[0].target); watch.observe(x[0].target); } }, { rootMargin: '900px' }); watch.observe($('#end')); }
 }
 
 const steady = (p) => (p.sd == null ? '–' : `${p.sd <= Math.max(1, 0.3 * p.av) ? 'Steady' : p.sd <= Math.max(1.5, 0.55 * p.av) ? 'Average' : 'Swingy'}, give or take ${p.sd.toFixed(1)}`);
 const range = ([h, n]) => { if (!n) return '–'; const z = 1.645, q = h / n, d = 1 + (z * z) / n, c = (q + (z * z) / 2 / n) / d, m = (z * Math.sqrt((q * (1 - q)) / n + (z * z) / 4 / n / n)) / d; return `${pct(Math.max(0, c - m))} to ${pct(Math.min(1, c + m))}`; };
-function show(s) { if (!s.open) { s.showModal(); if (!history.state?.sheet) history.pushState({ sheet: 1 }, ''); } }
+function show(s) { if (!s.open) { s.tabIndex = -1; s.showModal(); s.focus({ preventScroll: true }); if (!history.state?.sheet) history.pushState({ sheet: 1 }, ''); } }
 function openSheet(id, side) { const p = board().props.find((x) => x.i === id); if (!p) return; sheet = { p, n: sheet?.n || 10, side: side ?? view(p).side }; drawSheet(); const s = $('#sheet'); show(s); s.scrollTop = 0; }
 /** The bets on screen, in order, so the detail page can step through them. */
 function line(b) {
@@ -283,7 +285,7 @@ function drawMore() {
 }
 
 /* Live tab: scores and box scores come straight from ESPN to this page, so nothing here uses the odds feed. */
-const LV = { full: false, top: 3, typed: {}, typedAt: {}, rows: new Map(), games: {}, box: {}, boxAt: {}, tab: null, pick: '', f: { edge: 0, lo: null, hi: null, side: '', q: '', sport: '', n: 'season', min: 0, odds: 0, market: '', sort: 'edge' }, more: 8, game: null, view: 'open', cat: '', wide: {}, q: '', shown: 15, form: null, at: 0, err: 0 };
+const LV = { full: false, top: 3, typed: {}, typedAt: {}, rows: new Map(), games: {}, box: {}, boxAt: {}, tab: null, pick: '', f: { gp: 5, edge: 0, lo: null, hi: null, side: '', q: '', sport: '', n: 'season', min: 0, odds: 0, market: '', sort: 'edge' }, more: 8, game: null, view: 'open', cat: '', wide: {}, q: '', shown: 15, form: null, at: 0, err: 0 };
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/';
 const LB = () => boards[etNow()] || { ev: {}, props: [] };
 const liveEv = () => Object.entries(LB().ev).filter(([, e]) => LIVE[e.k]);
@@ -364,7 +366,7 @@ function lineFor(p, side) {
  * before the game is where a live edge is most likely. Skips anyone hurt, not playing, or in a game that is out of hand.
  */
 const LSORTS = [['edge', 'Biggest edge'], ['hit', 'Highest hit rate'], ['odds', 'Longest odds'], ['time', 'Most time left']];
-const LF0 = { edge: 0, lo: null, hi: null, side: '', q: '', sport: '', n: 'season', min: 0, odds: 0, market: '', sort: 'edge' };
+const LF0 = { gp: 5, edge: 0, lo: null, hi: null, side: '', q: '', sport: '', n: 'season', min: 0, odds: 0, market: '', sort: 'edge' };
 const filtered = () => LV.full && !!(LV.f.q.trim() || LV.f.min || LV.f.edge || ranged(LV.f) || LV.f.market); // someone looking for something specific sees every prop, not just the ones with an edge
 /** Past results against the line being shown, not the pregame one: [hits, games]. */
 const liveHits = (v, line) => {
@@ -383,7 +385,7 @@ function plays() {
     const v = mkView(p, { ...C(), ...(td || p.alt ? { side: 0 } : f.side ? { side: +(f.side === 'under') } : {}) });
     if (!all && (!(v.edge >= 0.01) || (v.side && p.to && p.k.startsWith('basketball')))) continue;
     if (!LV.full && !(v.edge >= 0.02 && v.edge <= 0.07 && p.nb >= 4 && p.n >= 10 && !p.to && p.lu?.[0] !== 'bench')) continue; // edges past 7 points did worse once graded
-    if (f.edge && !(v.edge >= f.edge / 100)) continue;
+    if (p.n < f.gp || (f.edge && !(v.edge >= f.edge / 100))) continue;
     out.push(v);
   }
   const key = { edge: (v) => -(v.edge ?? -9), hit: () => 0, odds: (v) => -(v.best == null ? 0 : dec(v.best)), time: (v) => -LV.games[v.p.e].left }[f.sort];
@@ -632,7 +634,7 @@ async function copy(t, m) { try { await navigator.clipboard.writeText(t); toast(
 document.addEventListener('click', async (ev) => {
   if (ev.target === $('#sheet') || ev.target === $('#filters')) return ev.target.close();
   const b = ev.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
-  if (d.ff) { const v = d.v; setF(d.ff, v === '' && ['min', 'edge'].includes(d.ff) ? 0 : v); drawFilters(); dirty = 1; }
+  if (d.ff) { const v = d.v; setF(d.ff, v === '' && ['min', 'edge', 'gp'].includes(d.ff) ? 0 : v); drawFilters(); dirty = 1; }
   else if (d.range) { const [lo, hi] = RANGES[+d.range]; Object.assign(ctx().f, { lo, hi }); LV.typed = {}; drawFilters(); dirty = 1; }
   else if (d.fx) { clearF(d.fx); refilter(); }
   else if (d.act === 'freset') { const c = ctx(); Object.assign(c.f, c.d, c.live ? {} : { q: '' }); LV.typed = {}; if ($('#filters').open) { drawFilters(); dirty = 1; } else refilter(); }
@@ -640,7 +642,7 @@ document.addEventListener('click', async (ev) => {
   else if (d.act === 'fclose') $('#filters').close();
   else if (d.act === 'fmk') { allMk = true; drawFilters(); }
   else if (d.view) { const v = (d.view[0] === 'b' ? VIEWS : mine)[+d.view.slice(1)][1], x = b.parentElement.scrollLeft; Object.assign(F, FD, sameView(v) ? {} : v); refilter(); $('.slim').scrollLeft = x; scrollTo(0, 0); }
-  else if (d.act === 'vsave') { const n = (prompt('Name this view') || '').trim().slice(0, 24); if (!n) return; const { side, n: s, min, edge, lo, hi, when, sort } = F; mine.push([n, { side, n: s, min, edge, lo, hi, when, sort }]); const ok = store.set('views', mine); drawFilters(); dirty = 1; if (ok) toast('Saved'); }
+  else if (d.act === 'vsave') { const n = (prompt('Name this view') || '').trim().slice(0, 24); if (!n) return; const { gp, side, n: s, min, edge, lo, hi, when, sort } = F; mine.push([n, { gp, side, n: s, min, edge, lo, hi, when, sort }]); const ok = store.set('views', mine); drawFilters(); dirty = 1; if (ok) toast('Saved'); }
   else if (d.vdel) { if (confirm('Delete this view?')) { mine.splice(+d.vdel, 1); store.set('views', mine); drawFilters(); dirty = 1; } }
   else if (d.step) step(+d.step);
   else if (d.tab) { if (b.hasAttribute('aria-current') && !(tab === 'live' && LV.game)) return scrollTo({ top: 0, behavior: 'smooth' }); place[tab] = scrollY; tab = d.tab; shown = Math.max(40, shown); draw(); scrollTo(0, place[tab] || 0); if (tab === 'live') { if (b.hasAttribute('aria-current')) { LV.game = null; draw(); } pollLive(true); } if (tab === 'bets') { await settle(); if (tab === 'bets') drawBets(); } }
@@ -675,7 +677,7 @@ document.addEventListener('click', async (ev) => {
   else if (d.side != null) { sheet.side = +d.side; const y = $('#sheet').scrollTop; drawSheet(); $('#sheet').scrollTop = y; }
   else if (d.n && LV.form && $('#ldet')) { LV.form.n = +d.n; const y = $('#sheet').scrollTop; $('#ldet').innerHTML = details(view(LV.form.p, LV.form.side), LV.form.n); $('#sheet').scrollTop = y; }
   else if (d.n) { sheet.n = +d.n; const y = $('#sheet').scrollTop; drawSheet(); $('#sheet').scrollTop = y; }
-  else if (d.player) { $('#sheet').close(); Object.assign(F, FD, { q: d.player, sport: 'all' }); place[tab] = scrollY; tab = 'props'; shown = 40; draw(); scrollTo(0, 0); }
+  else if (d.player) { $('#sheet').close(); Object.assign(F, FD, { gp: 0, q: d.player, sport: 'all' }); place[tab] = scrollY; tab = 'props'; shown = 40; draw(); scrollTo(0, 0); }
   else if (d.del) { if (confirm('Remove this bet?')) { bets.splice(+d.del, 1); store.set('bets', bets); drawBets(); } }
   else if (d.act === 'long') { Object.assign(F, FD, { lo: 200, q: '', market: F.lm, n: 'season', sort: F.lm ? 'hit' : 'edge' }); tab = 'props'; shown = 40; draw(); scrollTo(0, 0); }
   else if (d.act === 'close') $('#sheet').close();
