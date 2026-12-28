@@ -1,4 +1,4 @@
-import { LIVE, chance, meanFrom, price, gameState, sameGame, readSummary, warnings, plain } from './live.js';
+import { LIVE, price, gameState, sameGame, readSummary, warnings, plain, nowOf, lineToTake, inPlay, livePlay, bestLive, bestRule } from './live.js';
 import { dec, view as mkView, pickBest, pickLong, pickSteady, isStrong, bigPlays, gradePlay, lineView, goodLine, pickLines, gradeLine, DEFAULTS } from './core.js';
 import { topPlays, KIND, RULES, market, quotes } from './edge.js';
 const $ = (q) => document.querySelector(q), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt()};`);
@@ -362,7 +362,10 @@ function drawSheet() {
 
 /* Bets grade themselves from the board. */
 async function settle() {
-  let ch = false;
+  let ch = false, cc = false;
+  for (const d of new Set(checks.filter((x) => !x.r).map((x) => x.date))) { let bd; try { bd = await load1(d); } catch { continue; }
+    for (const x of checks) { if (x.date !== d || x.r) continue; const p = every(bd).find((y) => y.i === x.id); if (p?.res != null) { x.r = p.res === 'dnp' ? 'void' : p.res === x.line ? 'push' : p.res > x.line === !x.side ? 'win' : 'loss'; cc = true; } else if (Date.now() - x.at > 40 * 864e5) { x.r = 'void'; cc = true; } } }
+  if (cc) store.set('checks', checks);
   for (const d of new Set(bets.filter((b) => !b.done).map((b) => b.date))) {
     const bd = await load1(d);
     for (const b of bets) { if (b.date !== d || b.done) continue;
@@ -415,6 +418,7 @@ function drawMore() {
   const fld = (k, l, h) => `<div class="field"><label>${l}<input data-cfg="${k}" inputmode="${/Odds/.test(k) ? 'text' : 'decimal'}" value="${cfg[k]}"></label>${h ? `<p>${h}</p>` : ''}</div>`;
   const pages = {
     plays: ['Top plays results', 'Closing price, by type and by book', () => playTable()],
+    live: ['Live record', 'Live calls and the lines you checked', () => drawRecord()],
     props: ['Prop results', 'Every graded prop, by edge and sport', () => `${Object.keys(E).length ? `<p class="dim sm" style="margin-bottom:10px">Every graded prop, bet or not. Hit should beat Fair, and by more in the bigger edge rows. If it doesn't, the edge is noise. Give it a few thousand props.</p>${tb(['0-3', '3-5', '5-8', '8+'].filter((k) => E[k]).map((k) => [k + '% edge', E[k]]))}<p class="dim sm" style="margin:16px 0 10px">Props with an edge of 3% or more, by sport</p>${tb(Object.entries(S))}` : '<p class="dim">Results start the morning after the first slate.</p>'}`],
     early: ['Bet early or wait', 'Night before against game time', () => `${earlyTable()}`],
     trust: ['What it has learned', 'How far each bet type is trusted', () => `${learned()}`],
@@ -422,7 +426,7 @@ function drawMore() {
     books: ['Your books', `${myBooks().length} on`, () => `<div class="card pad">${Object.entries(meta.books).map(([k, n]) => `<div class="field"><label>${esc(n)}<input type="checkbox" data-book="${k}" ${myBooks().includes(k) ? 'checked' : ''}></label></div>`).join('')}</div><p class="dim sm">Best odds only come from these.</p>`],
     alerts: ['Phone alerts', 'One message a day', () => `<p class="dim">One message a day with up to three bets worth making, one big play and one parlay at +300 or longer, plus how the last card did. Football picks come at 9pm the night before. Other days come from 11am ET on weekends and 4:30pm on weekdays, once lines and lineups are out. No strong picks, no message.</p><ol class="dim steps"><li>Install the free <b>ntfy</b> app.</li><li>In it, tap + and subscribe to a topic with a long name nobody would guess.</li><li>Add that same name as a secret called NTFY_TOPIC in <a href="https://github.com/jaep2st/slate-board/settings/secrets/actions/new">GitHub</a>.</li></ol>`],
     how: ['How picks are chosen', 'The rules behind each list', () => `<h2 style="margin-top:6px">Top plays</h2><p class="dim">The app compares each of your books with the rest of the market, leaving that book out. When a book uses a different number, the odds are converted first, so 24.5 and 25.5 can be compared fairly. A play needs a price at least ${RULES.ev * 100}% better than the market, four or more other books, sharp books on the same side, and past games that don't disagree. Anything over ${RULES.max * 100}% is treated as an old price. No more than two plays come from one game.</p><h2>Value</h2><p class="dim" style="margin-bottom:10px"><b>Worth betting</b> means all of these: at least 5% expected return, odds clearly better than the fair price, 4 or more books agreeing, 10 or more games of history, and no main teammate out. Anything short of that is a <b>Lean</b>.</p><p class="dim">Each pick needs 8 or more games of history, prices from at least 3 books, no injury listing, and odds better than the fair price with the vig removed. The estimated chance blends the player's hit rate with that fair price, so a hot streak alone never makes the list. Basketball hit rates are also adjusted for recent minutes. When a main teammate is out, only half the edge counts, and basketball unders are skipped.</p><p class="dim" style="margin-top:10px">Best value ranks by how much you'd expect to gain for the risk. Most likely ranks the same picks by chance of winning. No more than two picks come from one game.</p><p class="dim" style="margin-top:10px">Longshots are plays at +200 or longer that have hit at least twice this season. Books usually post only one side of these, so the fair price is a rougher estimate and suggested stakes stop at 0.25u.</p>`],
-  }, groups = [['Results', ['plays', 'props', 'early', 'trust']], ['Settings', ['bank', 'books', 'alerts']], ['About', ['how']]];
+  }, groups = [['Results', ['plays', 'live', 'props', 'early', 'trust']], ['Settings', ['bank', 'books', 'alerts']], ['About', ['how']]];
   if (pages[more]) { $('#title').textContent = 'More'; $('#main').innerHTML = `<button class="back" data-more="">${ico(I.l)}More</button><h2 class="big">${pages[more][0]}</h2>${pages[more][2]()}`; return; }
   more = ''; $('#main').innerHTML = groups.map(([n, ks]) => `<h2 class="sect">${n}</h2><div class="card">${ks.map((k) => `<button class="item" data-more="${k}"><span><span class="name">${pages[k][0]}</span><span class="m">${esc(pages[k][1])}</span></span>${ico(I.r)}</button>`).join('')}${n === 'Settings' ? `<button class="item" data-act="games"><span><span class="name">Leagues and games</span><span class="m">${cfg.offL.length ? `${cfg.offL.length} league${cfg.offL.length > 1 ? 's' : ''} off` : 'All leagues on'}</span></span>${ico(I.r)}</button>` : ''}</div>`).join('') + `<p class="dim sm" style="margin-top:4px">Updated ${ago(meta.updated)}. ${meta.remaining == null ? '' : `${meta.remaining.toLocaleString()} of 1,000 free odds requests left until 7pm. `}${meta.backlog > 25 ? `Still collecting ${meta.backlog.toLocaleString()} past games, so some hit rates are short. ` : ''}Bets and settings are saved only on this phone.</p>`;
 }
@@ -462,23 +466,8 @@ async function pollLive(now) {
   clearTimeout(pollLive.t); pollLive.t = setTimeout(pollLive, 25e3);
 }
 
-const means = new Map(), meanOf = (fit, l, b) => { const k = `${fit}|${l}|${b}`; if (!means.has(k)) means.set(k, meanFrom(fit, l, b)); return means.get(k); };
 /** What a player has right now, plus the live chance at a line. */
-function nowFor(p, line = p.l) {
-  const g = LV.games[p.e], box = LV.box[p.e], [val, fit] = LIVE[p.k].m[p.m];
-  if (!g) return null;
-  const who = box && (box.players.get(plain(p.p)) || [...box.players.values()].find((x) => p.pid === 'espn:' + x.id)), gm = box?.game && !(g.state === 'post' && box.game.state !== 'post') ? box.game : g; // the clock that goes with these stats
-  const cur = who ? val(who.s) : 0, home = who ? who.home : p.hm, lead = home == null ? 0 : (home ? 1 : -1) * (gm.home.s - gm.away.s), base = p.lv ? null : p.q ?? p.f, td = fit === 'td';
-  const mu = base == null || !fit ? null : td ? (p.l === 0.5 ? -Math.log(1 - Math.min(0.95, base)) : null) : meanOf(fit, p.l, Math.min(0.97, Math.max(0.03, base)));
-  let tdx = {};
-  if (td && mu) { // role and usual touches, from the player's other props
-    const av = (m) => every(LB()).find((x) => x.e === p.e && x.p === p.p && x.m === m)?.av, car = av('player_rush_attempts'), rec = av('player_receptions'), s = who?.s || {}, C1 = car ?? s.car ?? 0, R1 = rec ?? s.rec ?? 0;
-    tdx = { role: s.att > 5 || av('player_pass_yds') != null ? 'qb' : C1 || R1 ? (C1 >= R1 ? 'run' : 'catch') : null, usual: car != null || rec != null ? (car || 0) + (rec || 0) : null, touches: who ? (car != null ? s.car || 0 : 0) + (rec != null ? s.rec || 0 : 0) : null };
-    if (tdx.role === 'qb') tdx.usual = null;
-  }
-  const c = mu ? chance({ ...tdx, sport: p.k, market: p.m, mu, now: cur, left: gm.left, line, lead, starter: who ? who.starter : p.lu?.[0] !== 'bench' }) : null;
-  return { g: gm, who, cur, c, td, warn: warnings(p.k, gm, who), ready: !!box && !(g.state === 'post' && box.game.state !== 'post') };
-}
+const nowFor = (p, line = p.l) => nowOf(p, line, LV.games[p.e], LV.box[p.e], () => every(LB()));
 const clock = (g) => (g.state === 'post' ? 'Final' : g.state === 'pre' ? 'Not started' : g.detail), score = (g) => `${g.away.a} ${g.away.s}, ${g.home.a} ${g.home.s}`;
 function needs(n, line, side) {
   if (n.g.state === 'post') return n.cur === line ? 'Push' : n.cur > line === !side ? 'Hit' : 'Missed';
@@ -499,11 +488,7 @@ function targets() {
 const liveOn = () => liveEv().filter(([k]) => LV.games[k]?.state === 'in');
 const liveTab = () => LV.tab || ((LV.ok ? liveOn().length : liveEv().some(([, e]) => begun(e) && e.st !== 'f')) ? 'now' : 'next');
 /** The live line that still leaves a 5% cushion at -110: the highest one for an over, the lowest for an under. */
-function lineFor(p, side) {
-  const cur = nowFor(p).cur, at = (i) => Math.floor(cur) + 0.5 + i, ok = (i) => { const c = nowFor(p, at(i)).c; return (side ? c.under : c.over) >= 0.55; };
-  if (!side) { if (!ok(0)) return null; let lo = 0, hi = 512; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (ok(m)) lo = m; else hi = m; } return at(lo); }
-  let lo = -1, hi = 512; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (ok(m)) hi = m; else lo = m; } return at(hi);
-}
+const lineFor = (p, side) => lineToTake((l) => nowFor(p, l).c, nowFor(p).cur, side);
 /**
  * Plays to look for right now. Books build live lines from their pregame number, so a side they priced too cheaply
  * before the game is where a live edge is most likely. Skips anyone hurt, not playing, or in a game that is out of hand.
@@ -527,7 +512,7 @@ function plays() {
     if (f.side === 'under' && (td || p.alt)) continue;
     const v = mkView(p, { ...C(), ...(td || p.alt ? { side: 0 } : f.side ? { side: +(f.side === 'under') } : {}) });
     if (!all && (!(v.edge >= 0.01) || (v.side && p.to && p.k.startsWith('basketball')))) continue;
-    if (!LV.full && !(v.edge >= 0.02 && v.edge <= 0.07 && p.nb >= 4 && p.n >= 10 && !p.to && p.lu?.[0] !== 'bench')) continue; // edges past 7 points did worse once graded
+    if (!LV.full && !bestRule(v)) continue;
     if (p.n < f.gp || (f.edge && !(v.edge >= f.edge / 100))) continue;
     out.push(v);
   }
@@ -535,14 +520,12 @@ function plays() {
   return out.map((v) => [key(v), v]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
 }
 function playable(v) {
-  const n = nowFor(v.p); if (!n?.ready || !n.c || n.g.state !== 'in' || n.g.left < 0.06) return null;
-  const lead = Math.abs(n.g.home.s - n.g.away.s), nba = v.p.k === 'basketball_nba';
-  if (n.who?.gone || n.who?.hurt || n.who?.dnp || (!n.who && n.g.left < 0.75) || (nba ? n.g.left <= 0.5 && lead >= 15 : n.g.left <= 0.35 && lead >= 17)) return null;
-  if (n.td || ranged(LV.f)) { // a fixed bet, so show the odds it needs instead of a line
+  if (!ranged(LV.f)) return livePlay(v, nowFor);
+  const n = nowFor(v.p); if (!inPlay(v.p.k, n)) return null;
+  { // a fixed bet, so show the odds it needs instead of a line
     const c = v.side ? n.c.under : n.c.over; if (n.cur > v.p.l || !(c > 0.03)) return null;
-    const odds = price(c, 0, -110).need; return odds == null || (ranged(LV.f) ? odds > 3000 || !inOdds(LV.f, odds) : odds > 1000) ? null : { v, n, odds };
+    const odds = price(c, 0, -110).need; return odds == null || odds > 3000 || !inOdds(LV.f, odds) ? null : { v, n, odds };
   }
-  const line = lineFor(v.p, v.side); return line == null ? null : { v, n, line };
 }
 function drawNow() {
   const on = liveOn(), mine = openLiveBets(), f = LV.f; if (LV.pick && !on.some(([k]) => k === LV.pick)) LV.pick = '';
@@ -561,31 +544,55 @@ function finish(p) {
   const cur = Math.floor(nowFor(p).cur), more = (i) => nowFor(p, cur + i + 0.5).c.over >= 0.5; if (!more(0)) return cur;
   let lo = 0, hi = 512; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (more(m)) lo = m; else hi = m; } return cur + lo + 1;
 }
+/* Every line or price checked against the app is kept on this phone and graded later. It waits until typing stops. */
+let checks = store.get('checks', []), noteT = 0;
+function note(p, side, line, odds, win, good, n) {
+  clearTimeout(noteT); const x = { id: p.i, date: etNow(), k: p.k, m: p.m, player: p.p, side, line, odds, c: Math.round(win * 1000) / 1000, good: good ? 1 : 0, left: Math.round(n.g.left * 100) / 100, had: n.cur };
+  noteT = setTimeout(() => {
+    const now = Date.now(), i = checks.findIndex((y) => y.id === x.id && y.side === side && !y.r && (now - y.at < 18e4 || (y.line === line && y.odds === odds)));
+    if (i >= 0) { if (checks[i].line === line && checks[i].odds === odds) return; checks.splice(i, 1); } // the same check again, or a number typed over
+    checks.push({ ...x, at: now }); checks = checks.slice(-600); store.set('checks', checks);
+  }, 3500);
+}
+const calls = () => Object.values(report).reduce((o, d) => { for (const [k, x] of Object.entries(d.live || {})) { o[k] ??= [0, 0, 0, 0]; x.forEach((v, i) => (o[k][i] += v)); } return o; }, {});
+function liveLine() {
+  const c = calls(), l = Object.entries(c).filter(([k]) => k !== 'td').reduce((a, [, x]) => a.map((v, i) => v + x[i]), [0, 0, 0, 0]);
+  return l[0] ? `Lines to look for: ${l[1]}-${l[0] - l[1]}, ${pct(l[1] / l[0])} won. Needs 52%.` : 'Starts with tonight\'s games';
+}
+function drawRecord() {
+  const c = calls(), n = Object.values(c).reduce((a, x) => a + x[0], 0), row = (nm, x) => `<tr><td>${nm}</td><td>${x[1]}-${x[0] - x[1]}</td><td>${pct(x[1] / x[0])}</td><td>${pct(x[2] / x[0])}</td><td class="${x[3] >= 0 ? 'go' : 'no'}">${x[3] > 0 ? '+' : ''}${x[3].toFixed(1)}u</td></tr>`;
+  const head = '<thead><tr><th></th><th>Record</th><th>Won</th><th>Expected</th><th>At 1u</th></tr></thead>', done = checks.filter((x) => x.r === 'win' || x.r === 'loss'), open = checks.filter((x) => !x.r).length;
+  const mine = (g) => done.filter((x) => x.good === g).reduce((a, x) => [a[0] + 1, a[1] + (x.r === 'win'), a[2] + x.c, a[3] + (x.r === 'win' ? dec(x.odds ?? -110) - 1 : -1)], [0, 0, 0, 0]), G = mine(1), P = mine(0);
+  return `<h2 style="margin-top:6px">The app's calls</h2><p class="dim sm" style="margin-bottom:10px">Best live chances, written down automatically during NBA and NFL games, even with the app closed. Each counts once, the first time it shows.</p>
+  ${n ? `<div class="card pad"><table>${head}<tbody>${Object.entries(c).map(([k, x]) => row(k === 'td' ? 'Touchdowns' : `${esc(meta.sports[k])} lines`, x)).join('')}</tbody></table></div>` : `<div class="card">${empty('Nothing graded yet', 'The first calls come from tonight\'s games.')}</div>`}
+  <p class="dim sm">This counts each line at -110, and touchdowns at the odds the app asked for. It can't know whether your book offered them, so it shows if the chances are right, not what you would have made.</p>
+  <h2>Lines you checked</h2><p class="dim sm" style="margin-bottom:10px">Each number you type on the Live tab is graded after the game, whether you bet it or not. This uses your book's real line, so it is the better test.</p>
+  ${done.length ? `<div class="card pad"><table>${head}<tbody>${G[0] ? row('Good bet', G) : ''}${P[0] ? row('Pass', P) : ''}</tbody></table></div>` : ''}${open ? `<p class="dim sm">${open} waiting for a final.</p>` : done.length ? '' : `<div class="card">${empty('No checks yet', 'Type your book\'s line into the box on a live chance.')}</div>`}
+  <p class="dim sm">"Good bet" should win more often than "Pass" and end up ahead. If it doesn't after 100 or so, the live math needs work. Saved only on this phone.</p>`;
+}
 /** Yes or no for the line (at about -110) or odds typed on a row. */
 function say(x, typed) {
   const raw = parseFloat(String(typed).replace('+', '')); if (!Number.isFinite(raw)) return '';
   const { v, odds } = x, byOdds = odds != null; if (byOdds && Math.abs(raw) < 100) return '';
   const n = nowFor(v.p, byOdds ? v.p.l : raw); if (!n?.c || raw < 0 && !byOdds) return ''; if (!byOdds && n.cur > raw) return `<b>${v.side ? 'Already over' : 'Already hit'}</b>`;
   const win = v.side ? n.c.under : n.c.over, at = byOdds ? raw : -110, need = price(win, n.c.push, at).need;
+  if (win - 1 / dec(at) <= 0.15) note(v.p, v.side, byOdds ? v.p.l : raw, byOdds ? raw : null, win, price(win, n.c.push, at).ev >= 0.05 - 1e-9, n);
   if (win - 1 / dec(at) > 0.15) return '<b class="wa">Check first.</b> Looks too good';
   if (byOdds) return price(win, n.c.push, at).ev >= 0.05 ? '<b class="go">Good bet</b>' : `<b class="no">Pass.</b> Needs ${am(need)}`;
   return need == null || need > 200 ? '<b class="no">Pass</b>' : dec(need) <= dec(-110) ? `<b class="go">Good bet</b> at ${am(need)} or better` : `<b class="no">Pass</b> unless it pays ${am(need)}`;
 }
 /** The default view: the three best chances right now, one box each, one answer. */
 function nowSimple() {
-  const list = [], seen = new Set(), games = {}, waiting = liveOn().some(([k]) => !LV.box[k]); let extra = 0;
+  const list = [], waiting = liveOn().some(([k]) => !LV.box[k]); let extra = 0;
   for (const i in LV.typed) if (Date.now() - LV.typedAt[i] > 18e4) delete LV.typed[i];
-  for (const v of plays()) {
-    const who = v.p.e + v.p.p; if (seen.has(who) || (games[v.p.e] || 0) >= 2) continue;
-    const x = playable(v); if (!x || x.n.g.left < 0.12) continue; // too late for a line to be worth chasing
-    if (list.length >= LV.top) { extra = 1; break; } seen.add(who); games[v.p.e] = (games[v.p.e] || 0) + 1; list.push(x);
-  }
+  for (const x of bestLive(plays(), nowFor, playable)) { if (list.length >= LV.top) { extra = 1; break; } list.push(x); }
   LV.rows = new Map(list.map((x) => [x.v.p.i, x]));
   const one = (x) => { const { v, n, line, odds } = x, p = v.p, byOdds = odds != null, typed = LV.typed[p.i] ?? '', c = byOdds ? null : nowFor(p, line).c, need = byOdds ? odds : price(v.side ? c.under : c.over, c.push, -110).need;
     return `<div class="live snipe"><button class="item" data-lp="${esc(p.i)}" data-side="${v.side}" data-line="${line ?? p.l}">${av(p, LB().ev[p.e])}<span><span class="name">${esc(p.p)}</span><span class="big">${esc(pickText(p.m, p.k, v.side, line ?? p.l))}</span><span class="m">${byOdds ? '' : `or ${v.side ? 'higher' : 'lower'} · `}has <b>${n.cur}</b> · ${esc(clock(n.g))}</span>${v.best == null ? '' : `<span class="m">Pregame ${byOdds ? '' : `${p.l}, `}<b>${am(v.best)}</b> ${esc(meta.books[v.book])}</span>`}</span><span class="hit"><b class="num go">${am(need)}</b><small>or better</small></span></button>
     <div class="more"><div class="ask"><label for="t-${esc(p.i)}">Book's ${byOdds ? 'odds' : 'line'}</label><input id="t-${esc(p.i)}" data-typed="${esc(p.i)}" inputmode="${byOdds && odds < 0 ? 'text' : 'decimal'}" autocomplete="off" placeholder="${byOdds ? am(odds) : line}" value="${esc(typed)}"></div><div class="say" data-say="${esc(p.i)}">${say(x, typed)}</div></div></div>`; };
   return `<div class="ghead" style="margin-top:6px"><h2>Best live chances</h2><button class="see" data-act="lfull">All plays and filters</button></div>
   ${list.length ? `<p class="dim sm" style="margin-bottom:10px">Take it if your book pays the odds on the right or better. If its line is different, type it in.</p><div class="card">${list.map(one).join('')}</div>${extra ? '<button class="btn alt" data-act="ltop">Show 3 more</button>' : ''}` : `<div class="card">${waiting ? empty('Loading', 'Getting player stats.') : empty('Nothing good enough right now', LV.f.side ? 'Try Both, or check back as games move.' : 'Passing is the right play. This updates as games move.')}</div>`}
+  <button class="item card recrow" data-act="liverec"><span><span class="name">Live record</span><span class="m">${liveLine()}</span></span>${ico(I.r)}</button>
   <p class="dim sm" style="margin:12px 0">Check the score first, since stats can run a little behind. Live bets today: ${liveUsed().toFixed(2)} of ${cfg.liveCap}u.</p>`;
 }
 function nowList() {
@@ -730,7 +737,7 @@ function showCheck() {
   if (n.who?.gone || n.who?.hurt) return box('no', 'Pass', 'Check the player is still in the game. The estimate assumes a normal role.');
   const win = side ? n.c.under : n.c.over, rough = n.td ? ' This does not know where the ball is, so it runs low when his team is near the goal line.' : '';
   if (!okOdds) { const t = price(win, n.c.push, -110).need; return box('', `${pct(win)} chance`, (t == null || t > 3000 ? 'Not worth taking at any likely odds.' : `Good at ${am(t)} or better. Enter your odds to check.`) + rough); }
-  const r = price(win, n.c.push, odds), book = 1 / dec(odds);
+  const r = price(win, n.c.push, odds), book = 1 / dec(odds); if (win - book <= 0.15) note(p, side, line, odds, win, r.ev >= 0.05, n);
   if (win - book > 0.15) return box('wa', 'Too good, check first', `We say ${pct(win)}, the odds say ${pct(book)}. A gap this big usually means the book knows something, like an injury, or our score is behind.`);
   if (r.ev >= 0.05) return box('go', 'Good price', `${pct(win)} chance, needs ${pct(book)}. Expected return ${sg(r.ev)}.${rough}`);
   box('no', 'Pass', `${pct(win)} chance, needs ${pct(book)}.${r.need == null || r.need > 3000 ? '' : ` You'd want ${am(r.need)} or better.`}${rough}`);
@@ -770,7 +777,7 @@ async function load() {
   date ??= day;
   if (meta) await Promise.all([load1(date, true), get('report.json').then((r) => (report = r)).catch(() => {}), get('tune.json').then((r) => (tune = r)).catch(() => {}), get('signals.json').then((r) => (sig = r)).catch(() => {})]);
   if (meta && date === day && !every(boards[date]).length && !jumped) { jumped = true; const n = meta.dates.find((d) => d > day); if (n) { date = n; await load1(n); } }
-  draw(); if (meta && bets.some((b) => !b.done)) { await settle(); if (tab === 'bets') drawBets(); }
+  draw(); if (meta && (bets.some((b) => !b.done) || checks.some((x) => !x.r))) { await settle(); if (tab === 'bets') drawBets(); }
 }
 async function copy(t, m) { try { await navigator.clipboard.writeText(t); toast(m); } catch { toast('The browser blocked copying'); } }
 
@@ -780,6 +787,7 @@ document.addEventListener('click', async (ev) => {
   if (d.top) openTop(+d.top); else if (d.more != null) { more = d.more; draw(); scrollTo(0, 0); }
   else if (d.gl) openLine(d.gl, +d.side); else if (d.gs) openLine(gsel.x.i, +d.gs);
   else if (d.mode) { setMode(d.mode); F.q = ''; shown = 40; draw(); }
+  else if (d.act === 'liverec') { tab = 'more'; more = 'live'; draw(); scrollTo(0, 0); }
   else if (d.act === 'gmore') { shown += 40; drawList(); }
   else if (d.ff) { const v = d.v; setF(d.ff, v === '' && ['min', 'edge', 'gp'].includes(d.ff) ? 0 : v); drawFilters(); dirty = 1; }
   else if (d.range) { const [lo, hi] = RANGES[+d.range]; Object.assign(ctx().f, { lo, hi }); LV.typed = {}; drawFilters(); dirty = 1; }

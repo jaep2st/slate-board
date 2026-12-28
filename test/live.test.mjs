@@ -23,3 +23,14 @@ test('touchdowns left: clock, score and touches', () => {
   const c = chance({ sport: 'football_nfl', market: 'player_anytime_td', mu: 0.6, now: 0, left: 0.4, line: 0.5 }); assert.ok(c.over > 0.2 && c.over < 0.25 && Math.abs(c.over + c.under - 1) < 1e-9);
   assert.equal(chance({ sport: 'football_nfl', market: 'player_anytime_td', mu: 0.6, now: 0, left: 0, line: 0.5 }).over, 0);
 });
+
+test('live record: rules, one per player, and grading', () => {
+  const pl = (p, m, x = {}) => ({ p: { k: 'basketball_nba', e: 'g', p, m, l: 20.5, f: 0.5, q: 0.54, n: 30, nb: 6, hm: 1, i: p + m, ...x }, side: 0, edge: 0.04 });
+  const g = { state: 'in', left: 0.5, home: { s: 50 }, away: { s: 48 } }, who = (pts) => ({ s: { pts, min: 18 }, home: true, starter: true });
+  const box = { game: g, players: new Map([['a b', who(11)], ['c d', who(9)], ['e f', { ...who(9), gone: 'Ejected' }]]) }, now = (p, l = p.l) => V.nowOf(p, l, g, box, () => []);
+  const xs = [...V.bestLive([pl('E F', 'player_points'), pl('A B', 'player_points'), pl('A B', 'player_points'), pl('C D', 'player_points')], now)];
+  assert.deepEqual(xs.map((x) => x.v.p.p), ['A B', 'C D']); assert.ok(now(xs[0].v.p, xs[0].line).c.over >= 0.55 && now(xs[0].v.p, xs[0].line + 1).c.over < 0.55);
+  assert.ok(V.bestRule(pl('A B', 'player_points')) && !V.bestRule({ ...pl('A B', 'player_points'), edge: 0.09 }) && !V.bestRule(pl('A B', 'player_points', { inj: ['Out'] })));
+  const t = V.tallyLive([{ k: 'basketball_nba', c: 0.56, r: 'win' }, { k: 'basketball_nba', c: 0.55, r: 'loss' }, { k: 'football_nfl', odds: 200, c: 0.35, r: 'win' }, { k: 'basketball_nba', c: 0.6, r: 'push' }]);
+  assert.deepEqual(t.basketball_nba.slice(0, 2), [2, 1]); assert.ok(Math.abs(t.basketball_nba[3] + 1 / 11) < 1e-9); assert.equal(t.td[3], 2);
+});

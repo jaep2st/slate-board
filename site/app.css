@@ -106,3 +106,4 @@ dialog{transition:transform .22s cubic-bezier(.2,.9,.3,1)}dialog.drag{transition
 .bet[hidden]{display:none}.item[data-more]>span:first-child,.item[data-act=games]>span:first-child,.item[data-gl]>span:first-child{flex:1;min-width:0}.item>span:first-child:not(.av):not(.dot){flex:1;min-width:0}
 .gbtn{display:flex;align-items:center;gap:7px;background:none}.gbtn svg{width:18px;height:18px}.gbtn b{color:var(--go)}
 #sheet .sigs{margin-bottom:22px}
+.recrow{width:100%;margin-top:16px}

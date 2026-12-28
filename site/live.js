@@ -78,6 +78,56 @@ export function chance({ sport, market, mu, now, left, line, lead = 0, starter =
   const push = Number.isInteger(line) && !/yd$/.test(fit) ? Math.max(0, restOver(fit, mu, now, left, line - now - 1, effect) - over) : 0;
   return { over, under: Math.max(0, 1 - over - push), push };
 }
+const means = new Map(), meanOf = (fit, l, b) => { const k = `${fit}|${l}|${b}`; if (!means.has(k)) means.set(k, meanFrom(fit, l, b)); return means.get(k); };
+/** What a player has right now and the live chance at a line. g is the scoreboard entry, box the summary, props() the board's props. */
+export function nowOf(p, line, g, box, props) {
+  const [val, fit] = LIVE[p.k].m[p.m];
+  if (!g) return null;
+  const who = box && (box.players.get(plain(p.p)) || [...box.players.values()].find((x) => p.pid === 'espn:' + x.id)), gm = box?.game && !(g.state === 'post' && box.game.state !== 'post') ? box.game : g; // the clock that goes with these stats
+  const cur = who ? val(who.s) : 0, home = who ? who.home : p.hm, lead = home == null ? 0 : (home ? 1 : -1) * (gm.home.s - gm.away.s), base = p.lv ? null : p.q ?? p.f, td = fit === 'td';
+  const mu = base == null || !fit ? null : td ? (p.l === 0.5 ? -Math.log(1 - Math.min(0.95, base)) : null) : meanOf(fit, p.l, Math.min(0.97, Math.max(0.03, base)));
+  let tdx = {};
+  if (td && mu) { // role and usual touches, from the player's other props
+    const av = (m) => props().find((x) => x.e === p.e && x.p === p.p && x.m === m)?.av, car = av('player_rush_attempts'), rec = av('player_receptions'), s = who?.s || {}, C1 = car ?? s.car ?? 0, R1 = rec ?? s.rec ?? 0;
+    tdx = { role: s.att > 5 || av('player_pass_yds') != null ? 'qb' : C1 || R1 ? (C1 >= R1 ? 'run' : 'catch') : null, usual: car != null || rec != null ? (car || 0) + (rec || 0) : null, touches: who ? (car != null ? s.car || 0 : 0) + (rec != null ? s.rec || 0 : 0) : null };
+    if (tdx.role === 'qb') tdx.usual = null;
+  }
+  const c = mu ? chance({ ...tdx, sport: p.k, market: p.m, mu, now: cur, left: gm.left, line, lead, starter: who ? who.starter : p.lu?.[0] !== 'bench' }) : null;
+  return { g: gm, who, cur, c, td, warn: warnings(p.k, gm, who), ready: !!box && !(g.state === 'post' && box.game.state !== 'post') };
+}
+/** The live line that still leaves a 5% cushion at -110: the highest one for an over, the lowest for an under. */
+export function lineToTake(chanceAt, cur, side) {
+  const at = (i) => Math.floor(cur) + 0.5 + i, ok = (i) => { const c = chanceAt(at(i)); return (side ? c.under : c.over) >= 0.55; };
+  if (!side) { if (!ok(0)) return null; let lo = 0, hi = 512; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (ok(m)) lo = m; else hi = m; } return at(lo); }
+  let lo = -1, hi = 512; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (ok(m)) hi = m; else lo = m; } return at(hi);
+}
+/** False when the player is hurt, not playing, or the game is over or out of hand. */
+export function inPlay(k, n) {
+  if (!n?.ready || !n.c || n.g.state !== 'in' || n.g.left < 0.06) return false;
+  const lead = Math.abs(n.g.home.s - n.g.away.s), nba = k === 'basketball_nba';
+  return !(n.who?.gone || n.who?.hurt || n.who?.dnp || (!n.who && n.g.left < 0.75) || (nba ? n.g.left <= 0.5 && lead >= 15 : n.g.left <= 0.35 && lead >= 17));
+}
+/** Props the Best live chances list may use. Edges past 7 points did worse once graded. */
+export const bestRule = ({ p, edge }) => !p.inj && !p.fe && !p.to && p.lu?.[0] !== 'bench' && p.nb >= 4 && p.n >= 10 && edge >= 0.02 && edge <= 0.07;
+/** Best live chances for the props given, in order: one per player, two per game. now(p, line) tells what is happening. */
+export function* bestLive(views, now, play) {
+  const seen = new Set(), games = {};
+  for (const v of views) {
+    const who = v.p.e + v.p.p; if (seen.has(who) || (games[v.p.e] || 0) >= 2) continue;
+    const x = play ? play(v) : livePlay(v, now); if (!x || x.n.g.left < 0.12) continue; // too late for a line to be worth chasing
+    seen.add(who); games[v.p.e] = (games[v.p.e] || 0) + 1; yield x;
+  }
+}
+/** The line to look for, or for a touchdown the odds to hold out for. */
+export function livePlay(v, now) {
+  const n = now(v.p, v.p.l); if (!inPlay(v.p.k, n)) return null;
+  if (n.td) { const c = v.side ? n.c.under : n.c.over; if (n.cur > v.p.l || !(c > 0.03)) return null; const odds = price(c, 0, -110).need; return odds == null || odds > 1000 ? null : { v, n, odds }; }
+  const line = lineToTake((l) => now(v.p, l).c, n.cur, v.side); return line == null ? null : { v, n, line };
+}
+/** Totals for a list of graded calls: [calls, won, average chance given, profit]. Line calls are priced at -110, touchdowns at the odds asked for. */
+export function tallyLive(list) {
+  const o = {}; for (const x of list) { if (x.r !== 'win' && x.r !== 'loss') continue; const t = (o[x.odds != null ? 'td' : x.k] ??= [0, 0, 0, 0]); t[0]++; t[2] += x.c; if (x.r === 'win') { t[1]++; t[3] += pay(x.odds ?? -110); } else t[3]--; } return o;
+}
 const pay = (a) => (a > 0 ? a / 100 : 100 / -a);
 /** Expected return, and the shortest odds that still leave a 5% cushion. */
 export function price(win, push, odds) {
