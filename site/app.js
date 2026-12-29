@@ -1,6 +1,6 @@
 import { LIVE, toScore, price, gameState, sameGame, readSummary, warnings, plain, nowOf, lineToTake, inPlay, livePlay, bestLive, bestRule } from './live.js';
 import { dec, view as mkView, pickBest, pickLong, pickSteady, hitList, bigList, needles, fairPrice, isStrong, gradePlay, lineView, goodLine, pickLines, gradeLine, DEFAULTS } from './core.js';
-import { intel, tally, strongPlay, strongList, topPlays, boostPlays, KIND, RULES, market, quotes } from './edge.js';
+import { intel, tally, strongPlay, strongList, bestList, score as betScore, topPlays, boostPlays, KIND, RULES, market, quotes } from './edge.js';
 const $ = (q) => document.querySelector(q), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt()};`);
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('slate.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('slate.' + k, JSON.stringify(v)); return true; } catch { toast('This browser is blocking saved data'); return false; } } };
 const cfg = { liveCap: 2, ...DEFAULTS, ...store.get('cfg2', {}) };
@@ -52,7 +52,9 @@ const roleTags = (p) => {
 };
 /** Strong now, or marked strong before the game started. */
 const isStrongPlay = (v, b) => { const p = v.p, e = b.ev[p.e]; return begun(e) || e.st ? !!b.sp?.some((x) => x.i === p.i && x.s === v.side && x.l === p.l) : !!strongPlay(b, v, sig.steps); };
-const star = (v, b) => (isStrongPlay(v, b) ? '<span class="strong">Strong</span>' : '');
+const net = (v, b) => { const e = b.ev[v.p.e]; return begun(e) || e.st ? b.bp?.find((x) => x.i === v.p.i && x.s === v.side && x.l === v.p.l)?.net : betScore(b, v, sig.steps)?.net; };
+const mark = (n) => (n == null ? '' : `<span class="score ${n >= 3 ? 'up' : n < 0 ? 'dn' : ''}">${n > 0 ? '+' : ''}${n}<span class="vh"> score</span></span>`);
+const star = (v, b) => (isStrongPlay(v, b) ? '<span class="strong">Strong</span>' : '') + mark(net(v, b));
 /** Everything that bears on a bet, for and against, in plain words. */
 function know(v, b) {
   const xs = intel(b, v, sig.steps), [g, n] = tally(xs), line = ([t, h, s]) => `<li class="${t > 0 ? 'yes' : t < 0 ? 'nope' : ''}">${t > 0 ? ico(I.ok) : t < 0 ? ico(I.x) : '<i></i>'}<span><b>${esc(h)}</b><span class="vh">${t > 0 ? ' for it' : t < 0 ? ' against it' : ''}</span><span class="dim">${esc(s)}</span></span></li>`;
@@ -132,13 +134,21 @@ function playRecord() {
   const [n, s, , beat, g, w, p] = sumPlays(); if (!n && !g) return '';
   return `<h2>Track record</h2><div class="card stats"><div><b class="num">${g ? `${w}-${g - w}` : '–'}</b>Record</div><div><b class="num ${p >= 0 ? 'go' : 'no'}">${p > 0 ? '+' : ''}${p.toFixed(1)}u</b>At 1u each</div><div><b class="num ${s >= 0 ? 'go' : 'no'}">${n ? sg(s / n) : '–'}</b>Against close</div></div><p class="dim sm">${n < 100 ? `Early days: ${n} play${n === 1 ? '' : 's'} checked against the closing price. Around 100 is where it starts to mean something.` : `${pct(beat / n)} of ${n} plays beat the closing price.`}</p>`;
 }
+let bestN = 8;
+/** The first thing on the page: every bet scoring +3 or better, any sport, one per player. */
+function bestNow(b) {
+  const go = (p) => begun(b.ev[p.e]) || b.ev[p.e].st, ps = b.props.filter((p) => F.sport === 'all' || p.k === F.sport), by = new Map(ps.map((p) => [p.i, p])), up = bestList(b, ps.filter((p) => !go(p)), { books: myBooks(), steps: sig.steps, skip: (p) => !!yn(p.k, p.m, p.l) });
+  const past = (b.bp || []).filter((x) => by.has(x.i) && go(by.get(x.i))).map((x) => ({ ...x, r: result(by.get(x.i).res, x.l, x.s) })), n = (r) => past.filter((x) => x.r === r).length, t = Object.values(report).reduce((a, d) => a.map((x, i) => x + (d.best3?.[i] || 0)), [0, 0, 0, 0]);
+  const row = ({ v, net: k, good, bad, strong }) => { const p = v.p, e = b.ev[p.e]; return `<button class="item hrow" data-open="${esc(p.i)}" data-side="${v.side}"><span class="rate"><b class="num go">+${k}</b>${strong ? '<span class="strong">Strong</span>' : `<small>${good} to ${bad}</small>`}</span><span><span class="name">${esc(p.p)}</span><span class="l">${esc(pickText(p.m, p.k, v.side, p.l))}</span><span class="m">${when(e)} · ${game(e)}</span>${stale(v, e)}</span><span class="hit"><b class="num">${am(v.best)}</b><small>${esc(meta.books[v.book])}</small></span></button>`; };
+  return `<h2 style="margin-top:6px">Best right now</h2><p class="dim sm" style="margin-bottom:10px">Ranked by things for the bet minus things against it. Two a game at most. Tap one to see why.</p><div class="card">${up.length ? up.slice(0, bestN).map(row).join('') : empty('Nothing scores high enough', 'No upcoming bet reaches +3 right now. Skipping is fine.')}</div>${up.length > bestN ? `<button class="btn alt" data-act="bmore">Show more of ${up.length}</button>` : ''}${past.length ? `<p class="dim sm">This day, already started: ${n('win')} won, ${n('loss')} lost, ${past.length - n('win') - n('loss')} open or void.</p>` : ''}${t[0] ? `<p class="dim sm">Since Dec 28: ${t[1]}-${t[0] - t[1]}, ${t[3] > 0 ? '+' : ''}${t[3].toFixed(1)}u at 1u each.${t[0] < 200 ? ' Too few to judge yet.' : ''}</p>` : ''}`;
+}
 function drawTop(head, b) {
   const inSport = (x) => F.sport === 'all' || x.k === F.sport; tops = topsFor(b).filter(inSport);
   const up = Object.entries(b.ev).filter(([id, e]) => !begun(e) && !e.st && !isOff(id, e) && (F.sport === 'all' || e.k === F.sport)).length, at = Math.max(0, ...b.props.filter((p) => inSport(p) && !begun(b.ev[p.e])).map((p) => Date.parse(p.at) || 0));
   const past = (b.pk || []).filter((x) => !x.held && b.ev[x.e] && begun(b.ev[x.e]) && !isOff(x.e, b.ev[x.e]) && inSport(x)).sort((x, y) => (b.ev[x.e].t < b.ev[y.e].t ? -1 : 1));
   const done = (x) => { const e = b.ev[x.e], p = x.id.startsWith('gl:') ? null : every(b).find((y) => y.i === x.id); return `<button class="item" ${p ? `data-open="${esc(x.id)}" data-side="${x.s}"` : `data-gl="${esc(x.id)}" data-side="${x.s}"`}><span><span class="name">${esc(p ? p.p : `${e.a} at ${e.h}`)}</span><span class="l">${esc(betText(x, e))}</span><span class="m">${am(x.price)} ${esc(meta.books[x.bk])}${x.clv == null ? '' : ` · <b class="${x.clv >= 0 ? 'go' : 'no'}">${sg(x.clv)}</b> at close`}</span></span><span class="hit"><b class="${x.r === 'win' ? 'go' : x.r === 'loss' ? 'no' : ''}">${{ win: 'Won', loss: 'Lost', push: 'Push', void: 'Void' }[x.r] || 'Open'}</b></span></button>`; };
-  $('#main').innerHTML = head + (up ? `<button class="item card recrow" data-act="boost" style="margin-top:0"><span><span class="name">Have a profit boost?</span><span class="m">Find the best bet to use it on</span></span>${ico(I.r)}</button>` : '') + `<div class="ghead" style="margin-top:6px"><h2>Top plays</h2>${at ? `<span class="dim sm">Odds checked ${ago(new Date(at))}</span>` : ''}</div>` +
-    (tops.length ? `<p class="dim sm" style="margin-bottom:12px">${tops.length} play${tops.length > 1 ? 's' : ''} from ${up} upcoming game${up === 1 ? '' : 's'}, strongest first. Check the odds at your book before betting.</p>${tops.slice(0, shown).map((x, i) => playCard(x, b, i)).join('')}` :
+  $('#main').innerHTML = head + bestNow(b) + (up ? `<button class="item card recrow" data-act="boost" style="margin-top:18px"><span><span class="name">Have a profit boost?</span><span class="m">Find the best bet to use it on</span></span>${ico(I.r)}</button>` : '') + `<div class="ghead" style="margin-top:6px"><h2>Best prices</h2>${at ? `<span class="dim sm">Odds checked ${ago(new Date(at))}</span>` : ''}</div>` +
+    (tops.length ? `<p class="dim sm" style="margin-bottom:12px">${tops.length} play${tops.length > 1 ? 's' : ''} from ${up} upcoming game${up === 1 ? '' : 's'}, where one book pays more than the others say it should. Check the odds before betting.</p>${tops.slice(0, shown).map((x, i) => playCard(x, b, i)).join('')}` :
       `<div class="card">${empty(up ? 'No plays right now' : 'No upcoming games', up ? `None of your books is out of line on ${up} upcoming game${up === 1 ? '' : 's'}. More show up as game time gets closer.` : 'Every game on this day has started.')}</div>${!up && meta.dates.find((d) => d > date) ? `<button class="btn" data-date="${meta.dates.find((d) => d > date)}">See ${dayName(meta.dates.find((d) => d > date))}'s plays</button>` : ''}`) +
     (past.length ? `<h2>${date === etNow() ? 'Already started' : 'How they did'}</h2><div class="card">${past.map(done).join('')}</div>` : '') + playRecord();
 }
@@ -838,7 +848,7 @@ async function copy(t, m) { try { await navigator.clipboard.writeText(t); toast(
 document.addEventListener('click', async (ev) => {
   if (ev.target === $('#sheet') || ev.target === $('#filters')) return ev.target.close();
   const b = ev.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
-  if (d.ho) { HO.odds = d.ho; store.set('hits', HO); hitsN = 20; return draw(); } if (d.act === 'hgood') { HO.good = !HO.good; store.set('hits', HO); hitsN = 20; return draw(); } if (d.act === 'hmore') { hitsN += 40; return draw(); }
+  if (d.ho) { HO.odds = d.ho; store.set('hits', HO); hitsN = 20; return draw(); } if (d.act === 'hgood') { HO.good = !HO.good; store.set('hits', HO); hitsN = 20; return draw(); } if (d.act === 'bmore') { bestN += 20; return draw(); } if (d.act === 'hmore') { hitsN += 40; return draw(); }
   if (d.act === 'boost') return openBoost(); if (d.boost) return addBoost(+d.boost, +d.units);
   if (d.top) openTop(+d.top); else if (d.more != null) { more = d.more; draw(); scrollTo(0, 0); }
   else if (d.gl) openLine(d.gl, +d.side); else if (d.gs) openLine(gsel.x.i, +d.gs);

@@ -200,3 +200,10 @@ test('what to know: matchup and game flow count against, strong needs far more f
   assert.equal(F({ inj: ['Questionable', 'Knee'] }).Injuries[0], -1); assert.equal(F({ op1: [14.5, -110, -110, 'draftkings'] })['Line movement'][0], -1);
   const s = { op: { r: 30, of: 32, v: 31, avg: 27.1 }, tm: 'T', hm: true }; assert.ok(Ed.strongPlay(b, V(s))); assert.equal(Ed.strongPlay(b, V({ ...s, inj: ['Out'] })), null); assert.equal(Ed.strongPlay(b, V({ ...s, g: g(5) })), null);
 });
+
+test('best list: score needs +3, one per player, two per game, nothing hurt', () => {
+  const mk = (who, m, x = {}) => soft({ k: 'football_nfl', i: `football_nfl:1:${who}:${m}`, p: who, m, tm: 'T', hm: true, l: 12.5, g: Array.from({ length: 12 }, (_, i) => ['12-0' + (9 - Math.min(i, 8)), 'X', i < 9 ? 18 : 9, i % 2]), sn: [9, 3, 0], n: 12, av: 15.4, nb: 6, bk: { draftkings: [-105, -115], pinnacle: [-115, -105], fanduel: [-115, -105] }, op: { r: 30, of: 32, v: 31, avg: 27.1 }, sp: { h: [5, 6], a: [4, 6] }, inj: null, ...x });
+  const b = { ev: { g: { k: 'football_nfl', h: 'T', a: 'U', t: '2026-12-15T18:00:00Z' } }, lines: [] }, run = (ps) => Ed.bestList(b, ps, { books: ['draftkings'] });
+  const two = run([mk('A', 'player_rush_attempts'), mk('A', 'player_rush_yds')]); assert.equal(two.length, 1); assert.ok(two[0].net >= 3 && two[0].v.side === 0);
+  assert.equal(run(['A', 'B', 'C'].map((w) => mk(w, 'player_rush_attempts'))).length, 2); assert.equal(run([mk('A', 'player_rush_attempts', { inj: ['Out'] })]).length, 0);
+});

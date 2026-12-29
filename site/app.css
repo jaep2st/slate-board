@@ -119,3 +119,6 @@ dialog{transition:transform .22s cubic-bezier(.2,.9,.3,1)}dialog.drag{transition
 .strong{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:6px;background:var(--gobg);color:var(--go);font-size:12px;font-weight:700;line-height:1.5;vertical-align:2px}.pick>.strong{margin:8px 0 0;justify-self:start}.strongline{margin:-2px 0 10px}.strongline .strong{margin:0 6px 0 0}
 .know{list-style:none;margin:0 0 6px;padding:0}.know li{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.know li:last-child{border:0}.know li>svg{flex:none;width:18px;height:18px;margin-top:2px;stroke-width:3}.know .yes>svg{color:var(--go)}.know .nope>svg{color:var(--no)}.know li>i{flex:none;width:8px;height:8px;margin:8px 5px 0;border-radius:50%;background:var(--dim);opacity:.6}.know li b{display:block;font-size:15px}.know .dim{font-size:14px;line-height:1.4}
 .count[hidden]{display:none}button.leg{width:100%;text-align:left}
+
+.score{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:6px;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--dim);border:1px solid currentColor;vertical-align:1px}.score.up{color:var(--go)}.score.dn{color:var(--no)}
+.rate .strong{margin:3px 0 0;padding:1px 5px}.hrow .rate{width:58px}.score+.meter,.strong+.meter{margin-top:10px}

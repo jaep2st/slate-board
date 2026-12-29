@@ -189,6 +189,16 @@ export function intel(b, v, steps) {
 }
 export const tally = (xs) => [xs.filter((x) => x[0] > 0).length, xs.filter((x) => x[0] < 0).length];
 
+/** Things for a bet minus things against it. Null for anything the score was not tested on: long odds, thin history, few books, hurt or benched. */
+export function score(b, v, steps) {
+  const p = v.p; if (p.off || p.lv || p.fe || p.alt || p.inj || !p.tm || v.best == null || dec(v.best) < 1.5 || dec(v.best) > 2.5 || p.n < 10 || p.f == null || p.nb < 4 || ['bench', 'inactive'].includes(p.lu?.[0])) return null;
+  const [good, bad] = tally(intel(b, v, steps)); return { good, bad, net: good - bad };
+}
+/** Every bet scoring +3 or better, one per player and two per game, so one game can't sink the list: strong plays first, then the highest score. */
+export function bestList(b, props, { books, steps, skip = () => false } = {}) {
+  const all = [], who = new Set(), games = {}; for (const p of props) for (const side of skip(p) ? [0] : [0, 1]) { const v = view(p, { books, side }), s = score(b, v, steps); if (s?.net >= 3) all.push({ v, ...s, strong: !!strongPlay(b, v, steps) }); }
+  return all.sort((x, y) => y.strong - x.strong || y.net - x.net || y.v.season[0] / y.v.season[1] - x.v.season[0] / x.v.season[1]).filter(({ v: { p } }) => { const w = p.e + p.p; if (who.has(w) || (games[p.e] || 0) >= 2) return false; who.add(w); games[p.e] = (games[p.e] || 0) + 1; return true; });
+}
 /**
  * Strong play: hit 70% of the last ten and 60% of the season, and at least five more facts for it than against it.
  * From -200 to +150, not hurt or out of the lineup, and a price no worse than 5% under fair.

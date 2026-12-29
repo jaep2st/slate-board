@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS, PRIOR_FIRST } from './config.mjs';
 import { view, pickBest, pickLong, pickSteady, hitList, bigList, needles, pickLines, gradeLine, isStrong, gradePlay } from '../site/core.js';
 import { LIVE, price, toScore, gameState, sameGame, readSummary, nowOf, bestLive, bestRule, tallyLive } from '../site/live.js';
-import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList } from '../site/edge.js';
+import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList, bestList } from '../site/edge.js';
 import { oddsNeed, slowdown, etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
@@ -531,8 +531,16 @@ function logStrong() {
     b.sp.push({ i: p.i, e: p.e, who: p.p, s: v.side, l: p.l, price: v.best, bk: v.book, net });
   }
 }
-function gradeStrong(b) {
-  const o = [0, 0, 0, 0]; for (const x of b.sp || []) { const res = b.props.find((p) => p.i === x.i)?.res; if (typeof res !== 'number' || res === x.l) continue; const w = res > x.l === !x.s; o[0]++; o[1] += w ? 1 : 0; o[2] += 1 / decimal(x.price); o[3] += w ? decimal(x.price) - 1 : -1; } return o;
+/** The same for every bet scoring +3 or better, one per player and two per game. */
+function logBest() {
+  const b = boards[today]; b.bp ||= [];
+  for (const { v, net } of bestList(b, upcoming(b).filter((p) => NOW - Date.parse(p.at) < H), { books: DEFAULT_BOOKS, steps: sig.steps, skip: isYes })) {
+    const p = v.p; const same = b.bp.filter((x) => x.e === p.e); if (same.length >= 2 || same.some((x) => x.who === p.p)) continue;
+    b.bp.push({ i: p.i, e: p.e, who: p.p, s: v.side, l: p.l, price: v.best, bk: v.book, net });
+  }
+}
+function gradeStrong(b, list = b.sp) {
+  const o = [0, 0, 0, 0]; for (const x of list || []) { const res = b.props.find((p) => p.i === x.i)?.res; if (typeof res !== 'number' || res === x.l) continue; const w = res > x.l === !x.s; o[0]++; o[1] += w ? 1 : 0; o[2] += 1 / decimal(x.price); o[3] += w ? decimal(x.price) - 1 : -1; } return o;
 }
 
 /** Top 10 per sport on the Hit rates list, for each odds setting, at the last prices before each game. */
@@ -707,12 +715,12 @@ async function main() {
   logPlays(dates);
   await attempt('Live record', () => logLive(dates));
   lockNeedles();
-  logStrong();
+  logStrong(); logBest();
   for (const d of dates) {
     const b = boards[d];
     if (!b.props.length && !b.lines?.length) continue;
     save(f('boards', d + '.json'), b);
-    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); report[d].hits = gradeHits(b); report[d].strong = gradeStrong(b); report[d].longs = gradeLong(b); report[d].live = tallyLive(b.lc || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
+    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); report[d].hits = gradeHits(b); report[d].strong = gradeStrong(b); report[d].best3 = gradeStrong(b, b.bp); report[d].longs = gradeLong(b); report[d].live = tallyLive(b.lc || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
   }
   save(f('report.json'), report);
   Object.assign(sig, judge(report)); save(f('signals.json'), sig);
