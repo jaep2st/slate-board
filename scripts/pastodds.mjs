@@ -26,7 +26,7 @@ import { cuts, RACE } from '../site/edge.js';
 const PUB = process.env.PUB || 'pub', STORE = process.env.STORE || 'past/odds.bin', secret = () => crypto.createHash('sha256').update('slate-past:' + KEY).digest();
 const seal = (o) => { const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', secret(), iv), d = Buffer.concat([c.update(zlib.gzipSync(JSON.stringify(o))), c.final()]); return Buffer.concat([iv, c.getAuthTag(), d]); };
 const open = (b) => { const d = crypto.createDecipheriv('aes-256-gcm', secret(), b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return JSON.parse(zlib.gunzipSync(Buffer.concat([d.update(b.subarray(28)), d.final()]))); };
-const BK = { hardrockbet: 'hardrock' }, ASK = 'draftkings,fanduel,betmgm,betrivers,fanatics,hardrockbet,bovada,pinnacle,novig,prophetx';
+const SK = (k) => (k === 'hockey_nhl' ? 'icehockey_nhl' : k), BK = { hardrockbet: 'hardrock' }, ASK = 'draftkings,fanduel,betmgm,betrivers,fanatics,hardrockbet,bovada,pinnacle,novig,prophetx';
 const PLAN = { basketball_nba: { from: '2026-11-10', m: ['player_points', 'player_rebounds', 'player_assists', 'player_threes', 'player_points_rebounds_assists'] }, hockey_nhl: { from: '2026-11-01', m: ['player_shots_on_goal', 'player_points', 'player_assists'] } };
 const UNTIL = '2026-12-26'; // the site has its own odds from here on, and the rules were shaped on them
 const isYes = (p) => !!SPORTS[p.k].markets[p.m]?.thr, mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
@@ -56,9 +56,9 @@ async function test() {
   const go = async (k, e) => {
     const key = `${k}:${e.id}`; if (past.odds[key]) return; if (spent + cost(k) + 1 > CAP) { stop = 'cap'; return; } if (left != null && left - cost(k) < 8000) { stop = 'floor'; return; }
     const d = etDate(e.t), at = new Date(Date.parse(`${d}T16:00:00Z`)).toISOString().slice(0, 19) + 'Z';
-    if (!past.ids[k + d]) { const r = await ask(`historical/sports/${k}/events`, { date: at }); if (r.status !== 200) { stop = `events ${r.status} ${r.code}`; return; } past.ids[k + d] = (r.body?.data || []).map((x) => [x.id, x.home_team, x.away_team, x.commence_time]); }
+    if (!past.ids[k + d]) { const r = await ask(`historical/sports/${SK(k)}/events`, { date: at }); if (r.status !== 200) { stop = `events ${r.status} ${r.code}`; return; } past.ids[k + d] = (r.body?.data || []).map((x) => [x.id, x.home_team, x.away_team, x.commence_time]); }
     const last = (s) => norm(s).split(' ').pop(), hit = past.ids[k + d].find((x) => last(x[1]) === last(e.h) && last(x[2]) === last(e.a) && Math.abs(Date.parse(x[3]) - Date.parse(e.t)) < 8 * 36e5); if (!hit) { miss++; return; }
-    const r = await ask(`historical/sports/${k}/events/${hit[0]}/odds`, { date: new Date(Math.min(Date.parse(e.t), Date.parse(hit[3])) - 20 * 6e4).toISOString().slice(0, 19) + 'Z', bookmakers: ASK, markets: PLAN[k].m.join(','), oddsFormat: 'american' });
+    const r = await ask(`historical/sports/${SK(k)}/events/${hit[0]}/odds`, { date: new Date(Math.min(Date.parse(e.t), Date.parse(hit[3])) - 20 * 6e4).toISOString().slice(0, 19) + 'Z', bookmakers: ASK, markets: PLAN[k].m.join(','), oddsFormat: 'american' });
     if (r.status === 404) { miss++; return; } if (r.status !== 200) { stop = `odds ${r.status} ${r.code}`; return; }
     past.odds[key] = (r.body?.data?.bookmakers || []).map((b) => ({ key: BK[b.key] || b.key, markets: b.markets.map((m) => ({ key: m.key, outcomes: m.outcomes.map((o) => ({ name: o.name, description: o.description, price: o.price, point: o.point })) })) }));
   };
