@@ -240,7 +240,7 @@ async function fetchPlays(k, e) {
 
 /** Finished games we have no box score for: board games first, then recent games of teams playing next. */
 function boxQueue(active) {
-  const q = [];
+  const q = [], picked = new Set(Object.values(boards).flatMap((b) => [b.pk, b.bp, b.sp, b.nd, ...Object.values(b.lg || {})].flatMap((a) => a || []).filter((x) => !x.r).map((x) => x.e || x.i?.split(':').slice(0, 2).join(':')))); // games with picks waiting for a result
   for (const k of active) {
     const s = SPORTS[k], ev = events(k);
     const playing = new Set();
@@ -254,7 +254,7 @@ function boxQueue(active) {
       if (e.fe) q.push({ k, e, pr: 70 + s.rank }); // swap ESPN's box score for the fuller one when requests allow
       if (e.p || e.x || (e.q && NOW - e.q < 0.9 * H)) continue;
       const grade = etDate(e.t) >= addDays(today, -3) && boards[etDate(e.t)]?.ev?.[k + ':' + e.id];
-      q.push({ k, e, pr: grade ? -1 : (depth <= 10 ? 0 : depth < 99 ? 20 : 40) + s.rank * 3 + Math.min(depth, 40) / 10 });
+      q.push({ k, e, pr: grade ? (picked.has(k + ':' + e.id) ? -2 : -1) : (depth <= 10 ? 0 : depth < 99 ? 20 : 40) + s.rank * 3 + Math.min(depth, 40) / 10 });
     }
   }
   return q.sort((x, y) => x.pr - y.pr);
@@ -741,7 +741,9 @@ async function main() {
     for (const k of active) if (ORDER[k]) await attempt(SPORTS[k].name + ' first scorers', () => espnOrders(k));
     // Keep enough requests for the rest of the day's odds, spend what is left on box scores.
     const budget = Math.min(150, Math.max(0, Math.floor(remaining - needed() * 1.2 - 60)));
-    const q = boxQueue(active).slice(0, budget), keep = Object.fromEntries(active.map((k) => [k, statKeys(SPORTS[k])]));
+    // Grading finished games comes first: picks up to 40 a run no matter what, other games on the board from the cushion. Old games only get what is left.
+    const all = boxQueue(active), n = (p) => all.filter(p).length, spare = Math.max(0, Math.floor(remaining - needed() - 30));
+    const q = all.slice(0, Math.min(Math.max(0, remaining - 20), Math.max(budget, Math.min(40, n((x) => x.pr === -2)), Math.min(40, spare, n((x) => x.pr < 0))))), keep = Object.fromEntries(active.map((k) => [k, statKeys(SPORTS[k])]));
     let i = 0;
     await Promise.all([1, 2, 3, 4].map(async () => { while (i < q.length && !stop) { const x = q[i++]; await attempt('Box scores', () => (x.plays ? fetchPlays(x.k, x.e) : fetchBox(x.k, x.e, keep[x.k]))); } }));
   }
