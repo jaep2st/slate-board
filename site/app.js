@@ -264,9 +264,16 @@ function views(b) {
   const k = [F.side, cfg.no, JSON.stringify(cfg)].join('|'), c = viewed.get(b) || {}; viewed.set(b, c);
   return (c[k] ??= b.props.filter((p) => F.side !== 'under' || !yn(p.k, p.m, p.l) || cfg.no).map((p) => view(p, F.side ? +(F.side === 'under') : !cfg.no && yn(p.k, p.m, p.l) ? 0 : undefined))); // scorer bets show as the player doing it unless "No" bets are switched on
 }
+/** The game page that is open: { id, tm, was }. was = his Props filters, put back when he leaves. */
+let G = null;
+function openGame(id) {
+  if (!board().ev[id]) return; const from = tab, y = scrollY; if (!G) G = { was: { ...F }, from, y }; Object.assign(G, { id, tm: '' }); Object.assign(F, FD, { q: '', sport: 'all' });
+  for (const d of [$('#sheet'), $('#filters')]) if (d.open) d.close(); tab = 'props'; shown = 40; draw(); scrollTo(0, 0);
+}
+function leaveGame() { if (!G) return; Object.assign(F, G.was); G = null; shown = 40; }
 function propRows() {
   const b = board(), q = F.q.trim().toLowerCase(), live = (e) => begun(e) || e.st;
-  let r = (ckOn() && !F.side ? [0, 1].flatMap((side) => b.props.filter((p) => !side || !yn(p.k, p.m, p.l) || cfg.no).map((p) => view(p, side))) : views(b)).filter(({ p }) => (F.sport === 'all' || p.k === F.sport) && (!F.game || p.e === F.game) && inMk(F, p) && (!F.when || !live(b.ev[p.e]) === (F.when === 'up')) && (!q || [p.p, b.ev[p.e].h, b.ev[p.e].a].some((x) => x.toLowerCase().includes(q))));
+  let r = (ckOn() && !F.side ? [0, 1].flatMap((side) => b.props.filter((p) => !side || !yn(p.k, p.m, p.l) || cfg.no).map((p) => view(p, side))) : views(b)).filter(({ p }) => (F.sport === 'all' || p.k === F.sport) && (!G || (p.e === G.id && (!G.tm || p.tm === G.tm))) && (!F.game || p.e === F.game) && inMk(F, p) && (!F.when || !live(b.ev[p.e]) === (F.when === 'up')) && (!q || [p.p, b.ev[p.e].h, b.ev[p.e].a].some((x) => x.toLowerCase().includes(q))));
   if (F.side) r = r.filter((v) => v.best != null || Object.values(v.p.bk).some((x) => x[v.side] != null)); // only bets a book actually offers on that side
   if (ckOn()) r = r.filter((v) => (live(b.ev[v.p.e]) ? F.when === 'on' && (!CK.hot || hotAt(v.p, v.side, v.p.l)) : passes(v, b)));
   if (ranged(F)) r = r.filter((v) => inOdds(F, v.best));
@@ -281,10 +288,10 @@ const pill = (id, cur, opts, on, at = 'f') => `<label class="pill ${on ? 'on' : 
 const ctx = () => (tab === 'live' ? { live: 1, f: LV.f, d: LF0 } : { f: F, d: FD });
 const NAMES = { side: (x) => ({ over: 'Overs', under: 'Unders' })[x], gp: (x) => `${x}+ games`, min: (x, f) => `${x}%+ ${NS[f.n].toLowerCase()}`, edge: (x) => `${x}%+ edge`, when: (x) => (x === 'up' ? 'Not started' : 'Started'), market: (x) => x, game: (x) => (board().ev[x] ? `${code(board().ev[x], false)} at ${code(board().ev[x], true)}` : 'Game'), sport: (x) => (x === 'all' ? '' : meta.sports[x]) };
 /** Filters switched on, as [key, label]. */
-const active = ({ f, live }) => [...(ranged(f) ? [['odds', oddsText(f)]] : []), ...(f.gp !== 5 ? [['gp', f.gp ? NAMES.gp(f.gp) : 'Any number of games']] : []), ...mks(f).map((m) => ['mk:' + m, m]), ...['side', 'min', 'edge', ...(live ? ['sport'] : ['when', 'game'])].filter((k) => f[k] && f[k] !== 'all').map((k) => [k, NAMES[k](f[k], f)])];
+const active = ({ f, live }) => [...(ranged(f) ? [['odds', oddsText(f)]] : []), ...(f.gp !== 5 ? [['gp', f.gp ? NAMES.gp(f.gp) : 'Any number of games']] : []), ...(G && !live ? [] : mks(f).map((m) => ['mk:' + m, m])), ...['side', 'min', 'edge', ...(live ? ['sport'] : ['when', 'game'])].filter((k) => f[k] && f[k] !== 'all').map((k) => [k, NAMES[k](f[k], f)])];
 const activeRow = (c) => { const x = active(c); return x.length ? `<div class="on">${x.map(([k, n]) => `<button data-fx="${k}" aria-label="Remove ${esc(n)}">${esc(n)}${ico(I.x)}</button>`).join('')}<button class="clear" data-act="freset">Clear all</button></div>` : ''; };
 const tools = (c, id, ph) => { const n = active(c).length; return `<div class="tools"><div class="find">${ico(I.s)}<input type="search" id="${id}" placeholder="${ph}" aria-label="${ph}" value="${esc(c.f.q)}" enterkeyhint="search"></div><button class="fbtn ${n ? 'lit' : ''}" data-act="filters" aria-label="Filters${n ? `, ${n} on` : ''}">${ico(I.f)}${n ? `<b>${n}</b>` : 'Filter'}</button></div>`; };
-const keep = () => { const { gp, side, n, min, edge, lo, hi, when, sort } = F; store.set('filters', { gp, side, n, min, edge, lo, hi, when, sort }); };
+const keep = () => { if (G) return; const { gp, side, n, min, edge, lo, hi, when, sort } = F; store.set('filters', { gp, side, n, min, edge, lo, hi, when, sort }); };
 const sameView = (v) => Object.keys(FD).filter((k) => k !== 'game' && k !== 'market').every((k) => F[k] === (v[k] ?? FD[k]));
 const viewRow = () => `<div class="scroll slim">${[...VIEWS.map((v, i) => [...v, 'b' + i]), ...mine.map((v, i) => [...v, 'm' + i])].map(([n, v, id]) => `<button class="chip view" data-view="${id}" aria-pressed="${sameView(v)}">${esc(n)}</button>`).join('')}</div>`;
 const liveMarkets = () => { const ids = new Set(liveOn().map(([k]) => k)); return LB().props.filter((p) => ids.has(p.e) && LIVE[p.k]?.m[p.m]?.[1] && canLive(p) && (!LV.f.sport || p.k === LV.f.sport) && !(toScore(p.k, p.m) && p.l !== 0.5)); };
@@ -340,13 +347,14 @@ function formRate(g, m, l, s) {
 const lineRes = (e, x, s) => (e.sc ? gradeLine(x.m, x.l, s, e.sc) : null), resWord = { win: 'Won', loss: 'Lost', push: 'Push' };
 const lineRow = (v, b) => { const e = b.ev[v.x.e], r = lineRes(e, v.x, v.s); return `<button class="item" data-gl="${esc(v.x.i)}" data-side="${v.s}"><span><span class="name">${esc(lineText(e, v.x.m, v.x.l, v.s))}</span><span class="m">${esc(meta.sports[e.k])} · ${game(e)} · ${r ? `<b class="${r === 'win' ? 'go' : r === 'loss' ? 'no' : ''}">${resWord[r]}</b>` : when(e)}</span><span class="m">Fair price ${am(fairOdds(v.fair))}</span></span><span class="hit"><b>${am(v.best)}</b><small>${esc(meta.books[v.book])}</small></span></button>`; };
 const fairOdds = (p) => (p > 0.502 ? -Math.round((100 * p) / (1 - p)) : Math.round((100 * (1 - p)) / p));
+const counted = new WeakMap(), propCount = (b) => { let c = counted.get(b.props); if (!c) { c = new Map(); for (const p of b.props) if (!p.off) c.set(p.e, (c.get(p.e) || 0) + 1); counted.set(b.props, c); } return c; };
 function gameCard(id, xs, b) {
-  const e = b.ev[id], ms = ['spreads', 'h2h', 'totals'].map((m) => { const x = mainLine(xs, m); return x && lineView(x, { books: myBooks() }); }), draw = ms[1]?.sides.length === 3;
+  const pc = G ? 0 : (propCount(b).get(id) || 0), e = b.ev[id], ms = ['spreads', 'h2h', 'totals'].map((m) => { const x = mainLine(xs, m); return x && lineView(x, { books: myBooks() }); }), draw = ms[1]?.sides.length === 3;
   const cell = (v, s) => { const y = v?.sides[s]; if (!y || y.best == null) return '<span class="cell none">–</span>'; const x = v.x, r = lineRes(e, x, s), good = !begun(e) && goodLine(x, y);
     return `<button class="cell ${r === 'win' || (!r && good) ? 'good' : r === 'loss' ? 'lost' : ''}" data-gl="${esc(x.i)}" data-side="${s}" aria-label="${esc(lineText(e, x.m, x.l, s))} ${am(y.best)}">${x.m === 'h2h' ? '' : `<b>${x.m === 'totals' ? (s ? 'U ' : 'O ') + x.l : pts(sideLine('spreads', x.l, s))}</b>`}<span>${am(y.best)}</span></button>`; };
-  const team = (s) => `<span class="tm">${esc(s === 2 ? 'Draw' : s ? e.a : e.h)}${e.sc && s < 2 ? ` <b class="num">${e.sc[s ? 1 : 0]}</b>` : ''}</span>`;
+  const team = (s) => { const t = `${esc(s === 2 ? 'Draw' : s ? e.a : e.h)}${e.sc && s < 2 ? ` <b class="num">${e.sc[s ? 1 : 0]}</b>` : ''}`; return G || s === 2 ? `<span class="tm">${t}</span>` : `<button class="tm" data-game="${esc(id)}">${t}</button>`; };
   const line = (s) => team(s) + (s === 2 ? '<span></span>' + cell(ms[1], 2) + '<span></span>' : cell(ms[0], s) + cell(ms[1], s) + cell(ms[2], s ? 0 : 1)); // away row carries the over, like the books do
-  return `<section class="card lines"><div class="lhead dim sm"><span>${esc(meta.sports[e.k])} · ${e.sc ? 'Final' : when(e)}</span><span>Spread</span><span>Win</span><span>Total</span></div><div class="grid">${line(1)}${line(0)}${draw ? line(2) : ''}</div></section>`;
+  return `<section class="card lines"><div class="lhead dim sm"><span>${esc(meta.sports[e.k])} · ${e.sc ? 'Final' : when(e)}</span><span>Spread</span><span>Win</span><span>Total</span></div><div class="grid">${line(1)}${line(0)}${draw ? line(2) : ''}</div>${G ? '' : `<button class="gall" data-game="${esc(id)}"><span>Everything on this game</span><span class="dim">${pc ? `${pc.toLocaleString()} props` : ''}${ico(I.r)}</span></button>`}</section>`;
 }
 function drawLines() {
   const b = board(), q = F.q.trim().toLowerCase(), all = gLines(b), by = new Map();
@@ -355,7 +363,7 @@ function drawLines() {
   const top = pickLines(up.flatMap(([, xs]) => xs), c).slice(0, 5), r = Object.values(report).reduce((a, d) => a.map((x, i) => x + (d.lines?.[i] || 0)), [0, 0, 0, 0]), show = (xs) => xs.slice(0, shown).map(([id, x]) => gameCard(id, x, b)).join('') + (xs.length > shown ? '<button class="btn alt" data-act="gmore">Show more games</button>' : '');
   watch?.disconnect();
   $('#list').innerHTML = (F.game ? `<div class="on"><button data-fx="game" aria-label="Show every game">${esc(NAMES.game(F.game))}${ico(I.x)}</button></div>` : '') + (!games.length ? empty(all.length ? 'No games match' : 'No game lines yet', all.length ? 'Try another team or sport.' : 'Spreads, moneylines and totals show up here as books post them.') :
-    (up.length ? `<h2>Best prices right now</h2>${top.length ? `<p class="dim sm" style="margin-bottom:10px">One of your books pays more than the market's fair price.</p><div class="card">${top.map((v) => lineRow(v, b)).join('')}</div>` : `<div class="card">${empty('No good prices', 'Every line is priced about right at your books. Skipping is fine.')}</div>`}<h2>All games</h2><p class="dim sm" style="margin-bottom:10px">Best odds at your books. Green pays better than fair. Tap one to compare books.</p>${show(up)}` : '') +
+    (up.length ? `${top.length ? `<h2>Best prices right now</h2><p class="dim sm" style="margin-bottom:10px">One of your books pays more than the market's fair price.</p><div class="card">${top.map((v) => lineRow(v, b)).join('')}</div>` : ''}<h2>All games</h2><p class="dim sm" style="margin-bottom:10px">Tap a game for its props, news and form. Tap a number to compare books.${top.length ? '' : ' No line beats the fair price right now.'}</p>${show(up)}` : '') +
     (done.length ? `<h2>${date === etNow() ? 'Already started' : 'How they did'}</h2><p class="dim sm" style="margin-bottom:10px">Last lines before the start. Green won.</p>${show(done)}` : '') +
     (r[0] ? `<h2>Track record</h2><div class="card stats"><div><b class="num">${r[1]}-${r[0] - r[1]}</b>Green prices</div><div><b class="num">${pct(r[1] / r[0])}</b>Won</div><div><b class="num ${r[3] >= 0 ? 'go' : 'no'}">${r[3] > 0 ? '+' : ''}${r[3].toFixed(1)}u</b>At 1u each</div></div>` : ''));
 }
@@ -381,13 +389,32 @@ function openLine(id, s, top) {
   ${y.best == null ? '' : `<div class="card stats" style="box-shadow:none;background:var(--fill)"><div><b class="num">${am(y.best)}</b>${esc(meta.books[y.book])}</div><div><b class="num">${y.fair == null ? '–' : am(fairOdds(y.fair))}</b>Fair price</div><div><b class="num">${pct(y.fair)}</b>Chance</div></div>`}
   ${top ? verdict(top) : !open || y.best == null ? '' : `<div class="verdict ${good ? 'go' : y.ev == null || x.nb < 4 || y.ev > 0.08 ? '' : 'no'}"><b>${good ? 'Good price' : y.ev == null || x.nb < 4 ? 'Not enough books' : y.ev > 0.08 ? 'Check first' : 'Pass'}</b><span>${good ? `Pays ${sg(y.ev)} over the long run if the market is right. Pass if it drops below ${am(fairOdds(y.fair / 1.01))}.` : y.ev == null || x.nb < 4 ? 'Too few books have both sides of this number to know the fair price.' : y.ev > 0.08 ? 'This is far better than every other book, which usually means an old price.' : `You'd want ${am(fairOdds(y.fair / 1.01))} or better.`}</span></div>`}
   ${open && y.best != null ? `<form id="gbet"><div class="two" style="margin-top:14px"><label style="flex:1" class="sm dim">Your odds<input id="gp" inputmode="text" autocomplete="off" value="${am(top ? top.price : y.best)}"></label><label style="flex:1" class="sm dim">Units<input id="gu" inputmode="decimal" autocomplete="off" value="${dec(y.best) > 2.5 ? 0.25 : 0.5}"></label></div><button class="btn">Add to My bets</button></form>` : ''}
-  ${open ? teamNews(e) : ''}<h2>Every book</h2><div>${books.map(([k, p]) => `<div class="fact"><span>${esc(meta.books[k] || k)}${myBooks().includes(k) ? '' : ' <span class="dim sm">compare only</span>'}</span><span class="${k === y.book ? 'go' : ''}">${am(p[s])}</span></div>`).join('')}</div>
+  <button class="btn alt" data-game="${esc(x.e)}">Everything on this game</button>${open ? teamNews(e) : ''}<h2>Every book</h2><div>${books.map(([k, p]) => `<div class="fact"><span>${esc(meta.books[k] || k)}${myBooks().includes(k) ? '' : ' <span class="dim sm">compare only</span>'}</span><span class="${k === y.book ? 'go' : ''}">${am(p[s])}</span></div>`).join('')}</div>
   ${other.length ? `<h2>Other numbers</h2><div class="scroll slim">${other.map((z) => `<button class="chip ${goodLine(z.x, z) ? 'good' : ''}" data-gl="${esc(z.x.i)}" data-side="${s}">${x.m === 'totals' ? z.x.l : pts(sideLine('spreads', z.x.l, s))} · ${am(z.best)}</button>`).join('')}</div>` : ''}
   ${f ? `<h2>Recent games</h2>${form(1)}${form(0)}${x.m === 'h2h' ? '' : '<p class="dim sm" style="margin-top:10px">Counts use today\'s number, not the line each game had.</p>'}` : ''}</div>`;
   const d = $('#sheet'); show(d); d.scrollTop = 0;
 }
+/** One page for a game: lines, the best bets in it, news, form and every prop. */
+function gamePage() {
+  const b = board(), id = G.id, e = b.ev[id], xs = gLines(b).filter((x) => x.e === id), ps = b.props.filter((p) => p.e === id && !p.off), up = !begun(e) && !e.st, at = Math.max(0, ...ps.map((p) => Date.parse(p.at) || 0), ...xs.map((x) => Date.parse(x.at) || 0));
+  const tp = up ? topsFor(b).filter((x) => x.e === id) : [], bl = up ? bestList(b, ps, { books: myBooks(), steps: sig.steps, skip: (p) => !!yn(p.k, p.m, p.l) }) : [], key = (i, sd) => i.replace(/~.*$/, '') + sd, seen = new Set();
+  tops = tp; const topRow = (x, i) => { seen.add(key(x.id, x.s)); return `<button class="item" data-top="${i}"><span><span class="name">${esc(x.p ? x.p.p : 'Game line')}</span><span class="l">${esc(betText(x, e))}</span><span class="tag g">${sg(x.ev)} better than fair</span></span><span class="hit"><b class="num">${am(x.price)}</b><small>${esc(meta.books[x.bk])}</small></span></button>`; };
+  const bestRow = ({ v, good, bad, strong }) => `<button class="item" data-open="${esc(v.p.i)}" data-side="${v.side}"><span><span class="name">${esc(v.p.p)}${strong ? '<span class="strong">Strong</span>' : ''}</span><span class="l">${esc(pickText(v.p.m, v.p.k, v.side, v.p.l))}</span><span class="m">${good} for, ${bad} against</span>${priceTag(v, e)}</span><span class="hit"><b class="num">${am(v.best)}</b><small>${esc(meta.books[v.book])}</small></span></button>`;
+  const rowsTop = tp.slice(0, 5).map(topRow).join(''), rowsBest = bl.filter(({ v }) => v.priceEv > -0.015 && !seen.has(key(v.p.i, v.side))).slice(0, 4).map(bestRow).join('');
+  const form = (t) => { const g = formOf(b, e, t).slice(0, 10), nm = t ? e.a : e.h; if (!g.length) return ''; const sp = mainLine(xs, 'spreads'), to = mainLine(xs, 'totals'), avg = (i) => (g.reduce((a, z) => a + z[i], 0) / g.length).toFixed(1), w = g.filter((z) => z[2] > z[3]).length, c = sp && formRate(g, 'spreads', sp.l, t), o = to && formRate(g, 'totals', to.l, 0);
+    return `<h3>${esc(nm)}</h3><p class="dim sm">Won ${w} of ${g.length} · scores ${avg(2)}, allows ${avg(3)}${c ? ` · beat ${pts(sideLine('spreads', sp.l, t))} in ${c[0]} of ${c[1]}` : ''}${o ? ` · over ${to.l} in ${o[0]} of ${o[1]}` : ''}</p><div class="scroll slim">${g.map((z) => `<span class="gm"><b class="${z[2] > z[3] ? 'go' : z[2] < z[3] ? 'no' : ''}">${z[2]}-${z[3]}</b><small>${z[4] ? 'v' : 'at'} ${esc(z[1])}</small></span>`).join('')}</div>`; };
+  const fm = form(1) + form(0), mkc = {}; for (const p of ps) { const m = lab(p.k, p.m); mkc[m] = (mkc[m] || 0) + 1; }
+  const mk = Object.entries(mkc).sort((x, y) => y[1] - x[1]).map(([m]) => m), tms = [e.a, e.h].filter((t) => ps.some((p) => p.tm === t));
+  $('#main').innerHTML = `<button class="back" data-act="gback">${ico(I.l)}Back</button><h2 style="margin:4px 0 2px">${esc(e.a)} at ${esc(e.h)}</h2><p class="dim sm" style="margin-bottom:12px">${esc(meta.sports[e.k])} · ${e.sc ? `Final ${e.sc[1]}-${e.sc[0]}` : begun(e) ? 'Started' : when(e)}${up && at ? ` · odds checked ${ago(new Date(at))}` : ''}</p>
+  ${xs.length ? gameCard(id, xs, b) : ''}${ps.length ? `<button class="btn alt" data-act="gjump">Jump to all ${ps.length.toLocaleString()} props</button>` : ''}
+  ${up ? `<h2>Best bets in this game</h2><div class="card">${rowsTop + rowsBest || empty('Nothing stands out', 'No price or matchup here is good enough yet.')}</div>` : ''}
+  ${up ? teamNews(e) : ''}${fm ? `<h2>Last 10 games</h2>${fm}` : ''}
+  <h2 id="gprops">All props</h2>${ps.length ? `${tools({ f: F }, 'q', 'Player')}${ckRow()}${tms.length > 1 ? `<div class="scroll slim">${[['', 'Both teams'], ...tms.map((t) => [t, t])].map(([v, n]) => `<button class="chip" data-gtm="${esc(v)}" aria-pressed="${G.tm === v}">${esc(n)}</button>`).join('')}</div>` : ''}<div class="scroll slim" id="gmk"></div><div id="list"></div>` : `<div class="card">${empty('No props yet', 'They show up here as the books post them.')}</div>`}`;
+  G.mk = mk; if (ps.length) { gameMk(); drawList(); }
+}
+const gameMk = () => { const el = $('#gmk'); if (!el) return; const x = el.scrollLeft; el.innerHTML = [['', 'All'], ...G.mk.map((m) => [m, m])].map(([v, n]) => `<button class="chip view" data-gmk="${esc(v)}" aria-pressed="${v ? mks(F).includes(v) : !F.market}">${esc(n)}</button>`).join(''); el.scrollLeft = x; };
 function drawProps() {
-  const b = board();
+  const b = board(); if (G && !b.ev[G.id]) leaveGame(); if (G) return gamePage();
   if (gm === 'lines') {
     const ks = Object.keys(meta.sports).filter((k) => gLines(b).some((x) => b.ev[x.e].k === k)); if (F.sport !== 'all' && !ks.includes(F.sport)) F.sport = 'all';
     $('#main').innerHTML = `${modeSeg()}<div class="tools"><div class="find">${ico(I.s)}<input type="search" id="q" placeholder="Team" aria-label="Team" value="${esc(F.q)}" enterkeyhint="search"></div><button class="fbtn" data-act="games">Games</button></div>${chips(b, ks)}<div id="list"></div>`; return drawList();
@@ -396,7 +423,7 @@ function drawProps() {
 }
 let watch = null;
 function drawList() {
-  if (gm === 'lines') return drawLines();
+  if (gm === 'lines' && !G) return drawLines();
   const b = board(), r = (rowsNow = propRows()); watch?.disconnect();
   $('#list').innerHTML = ([...VIEWS, ...mine].some(([, v]) => ranged(v) && sameView(v)) && !F.market && !F.game ? '' : activeRow({ f: F })) + // a lit view already says what is on
      (!r.length ? empty(b.props.length ? 'No props match' : every(b).length ? 'Every game is off' : 'No props yet', b.props.length ? 'Remove a filter or widen the odds.' : every(b).length ? 'Tap Filter to turn games back on.' : 'Lines show up here as the books post them.') :
@@ -455,7 +482,7 @@ function drawSheet() {
   ${resTag(p, s)}${flags(p)}
   ${know(v, board())}
   ${details(v, n)}
-  <button class="btn alt" data-player="${esc(p.p)}">All ${esc(p.p)} props</button>${isOff(p.e, e) ? '' : `<button class="btn alt" data-gone="${esc(p.e)}">Turn off ${game(e)}</button>`}</div>${begun(e) || v.best == null ? '' : `<form id="bet" class="dock"><label class="sm dim">Odds<input id="bp" inputmode="text" autocomplete="off" value="${am(x ? x.price : v.best)}"></label><label class="sm dim">Units<input id="bu" inputmode="decimal" autocomplete="off" value="${x ? x.units : v.units >= 0.05 ? v.units.toFixed(2) : '0.25'}"></label><button class="btn">Add to My bets</button></form>`}`;
+  <button class="btn alt" data-game="${esc(p.e)}">Everything on ${game(e)}</button><button class="btn alt" data-player="${esc(p.p)}">All ${esc(p.p)} props</button>${isOff(p.e, e) ? '' : `<button class="btn alt" data-gone="${esc(p.e)}">Turn off ${game(e)}</button>`}</div>${begun(e) || v.best == null ? '' : `<form id="bet" class="dock"><label class="sm dim">Odds<input id="bp" inputmode="text" autocomplete="off" value="${am(x ? x.price : v.best)}"></label><label class="sm dim">Units<input id="bu" inputmode="decimal" autocomplete="off" value="${x ? x.units : v.units >= 0.05 ? v.units.toFixed(2) : '0.25'}"></label><button class="btn">Add to My bets</button></form>`}`;
 }
 
 /* Bets grade themselves from the board. */
@@ -913,6 +940,10 @@ document.addEventListener('click', async (ev) => {
   if (d.ho) { HO.odds = d.ho; store.set('hits', HO); hitsN = 20; return draw(); } if (d.act === 'hgood') { HO.good = !HO.good; store.set('hits', HO); hitsN = 20; return draw(); } if (d.act === 'score') { more = 'score'; tab = 'more'; draw(); scrollTo(0, 0); return; } if (d.ck) { CK[d.ck] = !CK[d.ck]; store.set('quick', CK); const y = scrollY; draw(); scrollTo(0, y); return; } if (d.act === 'ckall') { Object.assign(F, FD, { q: '', lo: -200, hi: 150, when: 'up', sort: 'hit' }); keep(); gm = 'players'; tab = 'props'; shown = 40; draw(); scrollTo(0, 0); return; } if (d.act === 'fresh') return freshen(true); if (d.act === 'tmore') { topN = 99; return draw(); } if (d.act === 'bmore') { bestN += 20; return draw(); } if (d.act === 'hmore') { hitsN += 40; return draw(); }
   if (d.act === 'boost') return openBoost(); if (d.boost) return addBoost(+d.boost, +d.units);
   if (d.top) openTop(+d.top); else if (d.more != null) { more = d.more; draw(); scrollTo(0, 0); }
+  else if (d.game) openGame(d.game); else if (d.act === 'gback') { const g = G; leaveGame(); tab = g.from; draw(); scrollTo(0, g.y); }
+  else if (d.act === 'gjump') scrollTo({ top: $('#gprops').getBoundingClientRect().top + scrollY - 76, behavior: 'smooth' });
+  else if (d.gtm != null) { G.tm = d.gtm; document.querySelectorAll('[data-gtm]').forEach((x) => x.setAttribute('aria-pressed', x === b)); shown = 40; drawList(); }
+  else if (d.gmk != null) { setF('market', d.gmk); shown = 40; gameMk(); drawList(); }
   else if (d.gl) openLine(d.gl, +d.side); else if (d.gs) openLine(gsel.x.i, +d.gs);
   else if (d.mode) { setMode(d.mode); F.q = ''; shown = 40; draw(); }
   else if (d.act === 'liverec') { tab = 'more'; more = 'live'; draw(); scrollTo(0, 0); }
@@ -934,8 +965,8 @@ document.addEventListener('click', async (ev) => {
   else if (d.act === 'vsave') { const n = (prompt('Name this view') || '').trim().slice(0, 24); if (!n) return; const { gp, side, n: s, min, edge, lo, hi, when, sort } = F; mine.push([n, { gp, side, n: s, min, edge, lo, hi, when, sort }]); const ok = store.set('views', mine); drawFilters(); dirty = 1; if (ok) toast('Saved'); }
   else if (d.vdel) { if (confirm('Delete this view?')) { mine.splice(+d.vdel, 1); store.set('views', mine); drawFilters(); dirty = 1; } }
   else if (d.step) step(+d.step);
-  else if (d.tab) { if (d.tab === 'more' && more) { more = ''; if (tab === 'more') { draw(); return scrollTo(0, 0); } } if (b.hasAttribute('aria-current') && !(tab === 'live' && LV.game)) return scrollTo({ top: 0, behavior: 'smooth' }); place[tab] = scrollY; tab = d.tab; shown = Math.max(40, shown); draw(); scrollTo(0, place[tab] || 0); if (tab === 'live') { if (b.hasAttribute('aria-current')) { LV.game = null; draw(); } pollLive(true); } if (tab === 'bets') { await settle(); if (tab === 'bets') drawBets(); } }
-  else if (d.date) { date = d.date; F.game = F.market = ''; F.sport = 'all'; shown = 40; await load1(date); draw(); scrollTo(0, 0); }
+  else if (d.tab) { if (G) { const same = d.tab === 'props'; leaveGame(); if (same) { draw(); return scrollTo(0, 0); } } if (d.tab === 'more' && more) { more = ''; if (tab === 'more') { draw(); return scrollTo(0, 0); } } if (b.hasAttribute('aria-current') && !(tab === 'live' && LV.game)) return scrollTo({ top: 0, behavior: 'smooth' }); place[tab] = scrollY; tab = d.tab; shown = Math.max(40, shown); draw(); scrollTo(0, place[tab] || 0); if (tab === 'live') { if (b.hasAttribute('aria-current')) { LV.game = null; draw(); } pollLive(true); } if (tab === 'bets') { await settle(); if (tab === 'bets') drawBets(); } }
+  else if (d.date) { leaveGame(); date = d.date; F.game = F.market = ''; F.sport = 'all'; shown = 40; await load1(date); draw(); scrollTo(0, 0); }
   else if (d.lg != null) { Object.assign(LV, { game: d.lg, cat: '', view: LV.games[d.lg]?.state === 'in' ? 'open' : 'away', q: '', shown: 15, wide: {}, y: scrollY }); drawLive(); scrollTo(0, 0); pollLive(true); }
   else if (d.lback) { LV.game = null; drawLive(); scrollTo(0, LV.y || 0); }
   else if (d.lview) { LV.view = d.lview; LV.shown = 15; LV.q = ''; drawLive(); }
@@ -959,7 +990,7 @@ document.addEventListener('click', async (ev) => {
   else if (d.side != null) { sheet.side = +d.side; const y = $('#sheet').scrollTop; drawSheet(); $('#sheet').scrollTop = y; }
   else if (d.n && LV.form && $('#ldet')) { LV.form.n = +d.n; const y = $('#sheet').scrollTop; $('#ldet').innerHTML = details(view(LV.form.p, LV.form.side), LV.form.n); $('#sheet').scrollTop = y; }
   else if (d.n) { sheet.n = +d.n; const y = $('#sheet').scrollTop; drawSheet(); $('#sheet').scrollTop = y; }
-  else if (d.player) { $('#sheet').close(); setMode('players'); Object.assign(F, FD, { gp: 0, q: d.player, sport: 'all' }); place[tab] = scrollY; tab = 'props'; shown = 40; draw(); scrollTo(0, 0); }
+  else if (d.player) { $('#sheet').close(); leaveGame(); setMode('players'); Object.assign(F, FD, { gp: 0, q: d.player, sport: 'all' }); place[tab] = scrollY; tab = 'props'; shown = 40; draw(); scrollTo(0, 0); }
   else if (d.del) { if (confirm('Remove this bet?')) { bets.splice(+d.del, 1); store.set('bets', bets); drawBets(); } }
   else if (d.act === 'long') { setMode('players'); Object.assign(F, FD, { lo: 200, q: '', market: F.lm, n: 'season', sort: F.lm ? 'hit' : 'edge' }); tab = 'props'; shown = 40; draw(); scrollTo(0, 0); }
   else if (d.act === 'close') $('#sheet').close();
