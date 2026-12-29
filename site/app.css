@@ -124,3 +124,5 @@ dialog{transition:transform .22s cubic-bezier(.2,.9,.3,1)}dialog.drag{transition
 .rate .strong{margin:3px 0 0;padding:1px 5px}.hrow .rate{width:58px}.score+.meter,.strong+.meter{margin-top:10px}
 .held{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:6px;background:var(--wabg);color:var(--wa);font-size:12px;font-weight:700;line-height:1.5;vertical-align:2px}.warnbox{display:block;width:100%;text-align:left;background:var(--wabg);color:var(--ink);border:0;border-radius:12px;padding:11px 14px;font:inherit;font-size:14px;line-height:1.45;margin:0 0 14px}.warnbox b{display:block;color:var(--wa)}.item .m.full{white-space:normal}
 .sbrow{padding:14px 16px}.sbrow+.sbrow{border-top:1px solid var(--line)}.sbrow .ghead{margin:0 0 8px}.sbrow .stats{padding:0}
+.wrow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px}.wrow+.wrow{border-top:1px solid var(--line)}.wrow .name,.wrow .m{display:block}.wrow .m{color:var(--dim);font-size:13.5px;margin-top:2px}.wrow .hit{text-align:right;flex:none}
+.wrow>span:first-child{flex:1;min-width:0}.wrow .name{white-space:normal;overflow:visible}

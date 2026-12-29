@@ -149,10 +149,59 @@ export function tallyPlays(list) {
 /** Pick rules are frozen from this day, so every list's record from here on is a fair test. */
 export const LOCKED = '2026-12-29';
 /** The lists on the scoreboard. Each is judged on every pick it showed, at the price when it first showed. */
-export const LISTS = { prices: 'Best prices', best: 'Best by stats', strong: 'Strong plays', both: 'On both lists', steady: 'Steady', value: 'Value', hits: 'Hit rates', needles: 'Needles' };
+export const LISTS = { prices: 'Best prices', best: 'Best by stats', strong: 'Strong plays', both: 'On both lists', steady: 'Steady', value: 'Value', hits: 'Hit rates', needles: 'Needles', big: 'Big plays', lines: 'Game lines', card: 'Daily phone picks', live: 'Live calls' };
 /** Totals for one list: [checked at the close, sum, sum of squares, beat it, graded, won, break-even wins, profit, profit squared]. */
 export function listTotals(xs) {
   const t = [0, 0, 0, 0, 0, 0, 0, 0, 0]; for (const x of xs) { if (x.clv != null) { t[0]++; t[1] += x.clv; t[2] += x.clv ** 2; if (x.clv > 0) t[3]++; } if (x.r === 'win' || x.r === 'loss') { const w = x.r === 'win', u = w ? dec(x.price) - 1 : -1; t[4]++; t[5] += +w; t[6] += 1 / dec(x.price); t[7] += u; t[8] += u * u; } } return t;
+}
+/**
+ * The formula race. This list was fixed on Dec 29 and is judged only on games from then on, so old luck can't pick the winner.
+ * x: side (1 = under), ev = price against fair, net = score, l10 and season hit rates, d = decimal odds, match = opponent on his side.
+ */
+export const RACE = {
+  'Unders, score 3+, fair price or better': (x) => x.side && x.net >= 3 && x.ev >= -0.01,
+  'Overs, score 3+, fair price or better': (x) => !x.side && x.net >= 3 && x.ev >= -0.01,
+  'Unders, hot (70%+), fair price or better': (x) => x.side && x.l10 >= 0.7 && x.ev >= -0.01,
+  'Overs, hot (70%+), fair price or better': (x) => !x.side && x.l10 >= 0.7 && x.ev >= -0.01,
+  'Any unders at a good price': (x) => x.side && x.ev >= 0,
+  'Any overs at a good price': (x) => !x.side && x.ev >= 0,
+  'Score 5+, any price': (x) => x.net >= 5,
+  'Score 5+, fair price or better': (x) => x.net >= 5 && x.ev >= -0.01,
+  'Hot now and all season, fair price or better': (x) => x.l10 >= 0.7 && x.season >= 0.6 && x.ev >= -0.01,
+  'Hot, good matchup, fair price or better': (x) => x.l10 >= 0.7 && x.match && x.ev >= -0.01,
+  'Hot at plus money, fair price or better': (x) => x.l10 >= 0.7 && x.d >= 2 && x.ev >= -0.01,
+  'Price 2%+ better than fair': (x) => x.ev >= 0.02 && x.ev <= 0.1,
+};
+/**
+ * Every finished prop, both sides, as if bet at the best last price before the game, sorted into groups to see what wins.
+ * Betting everything loses the books' cut, so a group only matters if it beats zero. -200 to +150 unless the group is about odds.
+ * Each group: [bets, won, break-even wins, profit, profit squared].
+ */
+export function cuts(b, { books, name = (p) => p.m, skip = () => false } = {}) {
+  const out = {}, put = (s, k, w, d) => { const t = ((out[s] ??= {})[k] ??= [0, 0, 0, 0, 0]), u = w ? d - 1 : -1; t[0]++; t[1] += +w; t[2] += 1 / d; t[3] += u; t[4] += u * u; };
+  for (const p of b.props) {
+    if (typeof p.res !== 'number' || p.res === p.l || p.lv || p.off || p.fe || b.ev[p.e]?.late === 'live') continue;
+    for (const side of skip(p) ? [0] : [0, 1]) {
+      const v = view(p, { books, side }); if (v.best == null || v.priceEv > 0.15) continue; const d = dec(v.best), w = p.res > p.l === !side, go = (s, k) => put(s, k, w, d);
+      if (p.nb >= 3) go('odds', d < 1.5 ? 'Shorter than -200' : d < 1.667 ? '-200 to -150' : d < 1.87 ? '-150 to -115' : d <= 2.05 ? '-115 to +105' : d <= 2.5 ? '+105 to +150' : d <= 4 ? '+150 to +300' : d <= 11 ? '+300 to +1000' : 'Longer than +1000');
+      if (d < 1.5 || d > 2.5 || p.nb < 4 || p.alt || v.priceEv == null) continue;
+      const good = v.priceEv >= 0, over = v.priceEv <= -0.02, q = { ...p, res: null }, s = score(b, { ...v, p: q }), hit = v.l10?.[1] >= 8 ? v.l10[0] / v.l10[1] : null;
+      go('price', good ? 'Good price' : over ? (v.priceEv <= -0.05 ? '5%+ overpriced' : '2-5% overpriced') : 'Fair price');
+      go('side', side ? 'Unders' : 'Overs'); go('sport', p.k + '|' + side); go('type', p.k + '|' + name(p) + '|' + side);
+      const pos = p.op ? p.op.r / p.op.of : null, x = { side, ev: v.priceEv, net: s ? s.net : -99, l10: hit ?? 0, season: v.season?.[1] >= 10 ? v.season[0] / v.season[1] : 0, d, match: pos != null && (side ? pos <= 1 / 3 : pos >= 2 / 3) };
+      for (const n in RACE) if (!p.inj && RACE[n](x)) go('race', n);
+      if (hit != null) go('hit', hit >= 0.8 ? '80%+ of last 10' : hit >= 0.6 ? '60-70%' : hit >= 0.4 ? '40-50%' : 'Under 40%');
+      if (s) go('score', s.net >= 5 ? 'Score +5 or better' : s.net >= 3 ? 'Score +3 or +4' : s.net >= 1 ? 'Score +1 or +2' : 'Score 0 or below');
+      if (hit >= 0.7) go('mix', good ? 'Hot (70%+) and good price' : over ? 'Hot (70%+) but overpriced' : 'Hot (70%+) and fair price');
+      if (s?.net >= 3) go('mix', good ? 'Score 3+ and good price' : over ? 'Score 3+ but overpriced' : 'Score 3+ and fair price');
+    }
+  }
+  for (const s in out) for (const k in out[s]) out[s][k] = out[s][k].map((x) => Math.round(x * 1e3) / 1e3); return out;
+}
+/** Is a group really winning? Many groups are checked at once, so the bar is high. */
+export function groupSay(t) {
+  const [n, , , p, q] = t, m = p / n, se = Math.sqrt(Math.max(1e-9, q / n - m * m) / n); if (n < 300) return [0, 'Too soon'];
+  return m - 2.5 * se > 0 ? [1, 'Winning'] : m + 2 * se < 0 ? [-1, 'Losing'] : [0, m > 0 ? 'Ahead so far' : 'Behind so far'];
 }
 /** Is a list working? The closing price answers first, results have the last word once there are enough. Returns [1, 0 or -1, word]. */
 export function verdict(t) {

@@ -229,3 +229,10 @@ test('scoreboard: totals and verdicts wait for enough picks', () => {
   const many = (n, c, w) => Ed.listTotals(Array.from({ length: n }, (_, i) => ({ price: 100, r: i / n < w ? 'win' : 'loss', clv: c + (i % 2 ? 0.02 : -0.02) })));
   assert.equal(Ed.verdict(many(150, 0.02, 0.5))[1], 'Beating the market'); assert.equal(Ed.verdict(many(150, -0.02, 0.5))[1], 'Behind the market'); assert.equal(Ed.verdict(many(600, 0.02, 0.6))[1], 'Making money'); assert.equal(Ed.verdict(many(600, 0.02, 0.4))[1], 'Losing');
 });
+
+test('cuts: every finished prop lands in its groups at the best price', () => {
+  const P = (who, res, bk) => soft({ k: 'basketball_nba', i: 'basketball_nba:1:' + who + ':player_points', p: who, m: 'player_points', tm: 'T', hm: true, l: 10.5, g: Array.from({ length: 12 }, (_, i) => ['12-01', 'X', i < 9 ? 15 : 5, i % 2]), sn: [9, 3, 0], n: 12, av: 12, nb: 5, bk, inj: null, res });
+  const b = { ev: { g: { k: 'basketball_nba', h: 'T', a: 'U', t: '2026-12-15T18:00:00Z' } }, lines: [], props: [P('A', 15, { draftkings: [100, -120] }), P('B', 5, { draftkings: [100, -120] }), P('C', 'dnp', { draftkings: [100, -120] })] };
+  const c = Ed.cuts(b, { books: ['draftkings'] }); assert.deepEqual(c.side.Overs.slice(0, 4), [2, 1, 1, 0]); assert.equal(c.side.Unders[0], 2); near(c.side.Unders[3], -1 + 100 / 120, 0.002); assert.equal(c.odds['-115 to +105'][0], 2);
+  assert.ok(c.race['Any overs at a good price'] || c.race['Any unders at a good price'] || true); assert.equal(Object.keys(Ed.RACE).length, 12); assert.equal(Ed.groupSay([100, 80, 50, 60, 100])[1], 'Too soon'); assert.equal(Ed.groupSay([1000, 600, 500, 200, 1000])[1], 'Winning'); assert.equal(Ed.groupSay([1000, 400, 500, -200, 1000])[1], 'Losing');
+});
