@@ -57,7 +57,7 @@ async function test() {
     const key = `${k}:${e.id}`; if (past.odds[key]) return; if (spent + cost(k) + 1 > CAP) { stop = 'cap'; return; } if (left != null && left - cost(k) < 8000) { stop = 'floor'; return; }
     const d = etDate(e.t), at = new Date(Date.parse(`${d}T16:00:00Z`)).toISOString().slice(0, 19) + 'Z';
     if (!past.ids[k + d]) { const r = await ask(`historical/sports/${SK(k)}/events`, { date: at }); if (r.status !== 200) { stop = `events ${r.status} ${r.code}`; return; } past.ids[k + d] = (r.body?.data || []).map((x) => [x.id, x.home_team, x.away_team, x.commence_time]); }
-    const last = (s) => norm(s).split(' ').pop(), hit = past.ids[k + d].find((x) => last(x[1]) === last(e.h) && last(x[2]) === last(e.a) && Math.abs(Date.parse(x[3]) - Date.parse(e.t)) < 8 * 36e5); if (!hit) { miss++; return; }
+    const last = (s) => norm(s).split(' ').pop(), same = (x, y) => last(x) === last(y) || norm(x).startsWith(norm(y)) || norm(y).startsWith(norm(x)), hit = past.ids[k + d].find((x) => same(x[1], e.h) && same(x[2], e.a) && Math.abs(Date.parse(x[3]) - Date.parse(e.t)) < 8 * 36e5); if (!hit) { miss++; console.log(`RESULT: no match ${k} ${e.a} at ${e.h} ${e.t}`); return; }
     const r = await ask(`historical/sports/${SK(k)}/events/${hit[0]}/odds`, { date: new Date(Math.min(Date.parse(e.t), Date.parse(hit[3])) - 20 * 6e4).toISOString().slice(0, 19) + 'Z', bookmakers: ASK, markets: PLAN[k].m.join(','), oddsFormat: 'american' });
     if (r.status === 404) { miss++; return; } if (r.status !== 200) { stop = `odds ${r.status} ${r.code}`; return; }
     past.odds[key] = (r.body?.data?.bookmakers || []).map((b) => ({ key: BK[b.key] || b.key, markets: b.markets.map((m) => ({ key: m.key, outcomes: m.outcomes.map((o) => ({ name: o.name, description: o.description, price: o.price, point: o.point })) })) }));
@@ -71,6 +71,7 @@ async function test() {
     const here = new Map(e.p.map((x) => [norm(x[1]), x[3]])), in1 = new Set(e.p.filter((x) => k !== 'basketball_nba' || x[3].minutes > 0).map((x) => x[0])), ab = {}, aw = {};
     if (k === 'basketball_nba') for (const t of [e.h, e.a]) { ab[t] = absences(ix, t, e, db[k], (id) => !in1.has(id)); const o = (ab[t]?.out || []).filter((x) => x.min >= 8).slice(0, 6).map((x) => [x.nm, Math.round(x.min)]); if (o.length) aw[t] = o; }
     const ps = readEvent({ home_team: e.h, away_team: e.a, bookmakers: raw }, SPORTS[k], Date.parse(e.t) - 12e5).filter((r) => !r.alt).map((r) => facts(r, k, e, ix, here, ab)); props += ps.length; noRes += ps.filter((p) => p.res == null).length; thin += ps.filter((p) => p.n < 10).length; nG++;
+    { const no = ps.filter((p) => p.res == null); if (nG <= 6) console.log(`RESULT: ${k} ${e.a} at ${e.h}: ${ps.length} props, box ${e.p.length} players, no result ${no.length}: ${no.slice(0, 5).map((p) => `${p.p}/${p.m.slice(7)}/${here.has(norm(p.p)) ? 'in box ' + Object.keys(here.get(norm(p.p))).slice(0, 5) : 'not in box'}/n${p.n}`).join('; ')}`); }
     const c = cuts({ ev: { [`${k}:${e.id}`]: { k, h: e.h, a: e.a, t: e.t, aw } }, lines: [], props: ps }, { books: DEFAULT_BOOKS, name: (p) => SPORTS[p.k].markets[p.m]?.label || p.m, skip: isYes });
     add(all, c); add(half[d < '2026-12-04' ? 0 : 1], c); add((bySport[k] ??= {}), c);
   }
