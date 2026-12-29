@@ -407,7 +407,7 @@ function drawList() {
 const steady = (p) => (p.sd == null ? '–' : `${p.sd <= Math.max(1, 0.3 * p.av) ? 'Steady' : p.sd <= Math.max(1.5, 0.55 * p.av) ? 'Average' : 'Swingy'}, give or take ${p.sd.toFixed(1)}`);
 const range = ([h, n]) => { if (!n) return '–'; const z = 1.645, q = h / n, d = 1 + (z * z) / n, c = (q + (z * z) / 2 / n) / d, m = (z * Math.sqrt((q * (1 - q)) / n + (z * z) / 4 / n / n)) / d; return `${pct(Math.max(0, c - m))} to ${pct(Math.min(1, c + m))}`; };
 function show(s) { if (!s.open) { s.tabIndex = -1; s.showModal(); s.focus({ preventScroll: true }); if (!history.state?.sheet) history.pushState({ sheet: 1 }, ''); } }
-function openSheet(id, side, top) { const p = every(board()).find((x) => x.i === id); if (!p) return; sheet = { p, n: sheet?.n || 10, side: side ?? view(p).side, top }; drawSheet(); const s = $('#sheet'); show(s); s.scrollTop = 0; }
+function openSheet(id, side, top) { const p = every(board()).find((x) => x.i === id); if (!p) return; sheet = { p, n: sheet?.n || 10, side: side ?? view(p).side, top }; drawSheet(); const s = $('#sheet'); show(s); s.scrollTop = 0; if (!top && !begun(board().ev[p.e]) && Date.now() - Date.parse(meta.updated) > 6 * 6e4) freshen(); }
 /** The bets on screen, in order, so the detail page can step through them. */
 function line(b) {
   if (tab === 'props') { seq = rowsNow.map((v) => [v.p.i, v.side]); at = seq.findIndex(([i]) => i === b.dataset.open); return; }
@@ -415,6 +415,22 @@ function line(b) {
 }
 function step(d) { const x = seq[at + d]; if (!x) return; at += d; openSheet(...x); const i = $('#sheet .in'); i.classList.add(d > 0 ? 'fromr' : 'froml'); }
 const topBar = (nav) => `<div class="bar"><span class="grab"></span>${nav && seq.length > 1 && at >= 0 ? `<button class="x" data-step="-1" aria-label="Previous bet" ${at ? '' : 'disabled'}>${ico(I.l)}</button><b class="dim">${(at + 1).toLocaleString()} of ${seq.length.toLocaleString()}</b><button class="x" data-step="1" aria-label="Next bet" ${at < seq.length - 1 ? '' : 'disabled'}>${ico(I.r)}</button>` : '<b></b>'}<button class="x" data-act="close" aria-label="Close">${ico(I.x)}</button></div>`;
+/** One row per book at the line it is really posting, his books first. Alternate lines sit in their own table. */
+function prices(v, row) {
+  const p = v.p, s = v.side, mine = myBooks(), alt = new Set(p.xa || p.ol.map((x) => x[0])), up = !begun(board().ev[p.e]), old = up && Date.now() - Date.parse(p.at) > 30 * 6e4;
+  const val = (x) => (x[s] == null ? 0 : dec(x[s])), all = Object.entries(p.bk).filter(([, x]) => x[0] != null || x[1] != null).map(([k, x]) => [k, p.l, x]), rank = (x, y) => mine.includes(y[0]) - mine.includes(x[0]) || (s ? y[1] - x[1] : x[1] - y[1]) || val(y[2]) - val(x[2]);
+  const main = [...all.filter(([k]) => !alt.has(k)), ...p.ol.map((x) => [x[0], x[1], [x[2], x[3]]])].sort(rank), extra = all.filter(([k]) => alt.has(k)).sort(rank), head = `<thead><tr><th>Book</th><th>Line</th><th>${sideName(0, p.k, p.m, p.l)}</th><th>${sideName(1, p.k, p.m, p.l)}</th></tr></thead>`;
+  const table = (xs) => `<table>${head}<tbody>${xs.map(([k, l, x]) => row(k, l, x, k === v.book && l === p.l)).join('')}</tbody></table>`;
+  return `<div class="ghead"><h2>Compare prices</h2>${up ? '<button class="see" data-act="fresh">Refresh</button>' : ''}</div>${up ? `<p class="sm ${old ? 'warnt' : 'dim'}" style="margin-bottom:8px">Odds checked ${ago(p.at)}.${old ? ' They may have moved, so check your book.' : ''}</p>` : ''}${main.length ? table(main) : ''}${extra.length ? `<h3 style="margin:18px 0 6px">Also offered at ${p.l}</h3><p class="dim sm" style="margin-bottom:6px">Alternate lines. Look under Alternates in the book's app.</p>${table(extra)}` : ''}`;
+}
+/** Get newer odds while a bet page is open. */
+async function freshen(say) {
+  try {
+    const m = await get('meta.json'); if (m.updated === meta.updated) { if (say) toast('These are the newest odds'); return; }
+    meta = m; await load1(date, true); const s = $('#sheet'); if (!s.open || !sheet?.p) return; const p = every(board()).find((x) => x.i === sheet.p.i); if (!p) return;
+    const y = s.scrollTop; sheet.p = p; drawSheet(); s.scrollTop = y; if (say) toast('Odds updated');
+  } catch { if (say) toast('Could not reach the site'); }
+}
 /** Everything known before the game: chart, hit rates, prices, value, form, matchup and game log. */
 function details(v, n, form = '') {
   const p = v.p, e = board().ev[p.e], g = p.g.slice(0, n).reverse(), mx = Math.max(p.l * 1.25, ...g.map((x) => x[2])) || 1, s = v.side, sp = (x) => (x && x[1] ? `${s ? x[1] - x[0] : x[0]} of ${x[1]}` : '–'), o = p.op;
@@ -423,7 +439,7 @@ function details(v, n, form = '') {
   return `${g.length ? `<div class="chart" role="img" aria-label="Last ${g.length} games, oldest first: ${g.map((x) => x[2]).join(', ')}">${g.map((x) => `<i class="${x[2] === p.l ? 'p' : x[2] > p.l === !s ? 'h' : ''}" style="height:${Math.max(0, (x[2] / mx) * 100)}%"></i>`).join('')}<u style="bottom:${(p.l / mx) * 100}%"></u></div><div class="under">${g.map((x) => `<span><b>${x[2]}</b>${n === 5 ? x[0].replace('-', '/') : ''}</span>`).join('')}</div>${seg('n', String(n), [['5', 'Last 5'], ['10', 'Last 10'], ['15', 'Last 15']])}` : '<p class="note">No past games collected for this player yet.</p>'}
   <div class="stats">${[['Last 5', v.l5], ['Last 10', v.l10], ['Season', v.season]].map(([t, x]) => `<div><b class="num">${x[1] ? pct(x[0] / x[1]) : '–'}</b>${t}, ${x[0]} of ${x[1]}</div>`).join('')}</div>
   ${form}
-  <h2>Compare prices</h2><table><thead><tr><th>Book</th><th>Line</th><th>${sideName(0, p.k, p.m, p.l)}</th><th>${sideName(1, p.k, p.m, p.l)}</th></tr></thead><tbody>${bk.map(([k, x]) => row(k, p.l, x, k === v.book)).join('')}${p.ol.map((x) => row(x[0], x[1], [x[2], x[3]])).join('')}</tbody></table>
+${prices(v, row)}
   <h2>Value</h2>${fact('Edge over fair price', v.edge == null ? '–' : sg(v.edge))}${fact('Estimated chance', pct(v.prob, 1))}${fact(p.fe ? 'Fair chance, rough estimate' : 'Fair chance, vig removed', v.fair == null ? '–' : `${pct(v.fair, 1)}, ${p.nb} book${p.nb > 1 ? 's' : ''}`)}${fact('Expected return', v.ev == null ? '–' : sg(v.ev))}${fact('Return from price alone', v.priceEv == null ? '–' : sg(v.priceEv))}${fact('Suggested stake', v.units >= 0.05 ? `${v.units.toFixed(2)}u, $${((v.units * cfg.bankroll * cfg.unitPct) / 100).toFixed(2)}` : 'Pass')}
   <h2>Form</h2>${fact('Average, last 10', p.av == null ? '–' : p.av.toFixed(1))}${fact('Consistency', steady(p))}${fact('Streak', v.streak ? `${v.streak > 0 ? 'Hit' : 'Missed'} ${Math.abs(v.streak)} straight` : '–')}${fact('Likely range of true hit rate', range(v.season))}${fact('Sample', `${p.n} games, ${p.n < 10 ? 'low' : p.n < 20 ? 'medium' : 'solid'}`)}
   ${p.lu || p.to || p.mn ? `<h2>Role</h2>${p.lu ? fact('Lineup', { starter: p.lu[1] ? 'Confirmed starter' : 'Expected starter', bench: 'Bench', active: 'Active', inactive: 'Not playing' }[p.lu[0]] || '–') : ''}${p.mn ? fact('Minutes, last 5', `${p.mn[0].toFixed(0)}, season ${p.mn[1].toFixed(0)}`) : ''}${(p.to || []).map((x) => fact(`Without ${esc(x[0])}`, x[2] ? `${s ? x[2] - x[1] : x[1]} of ${x[2]}, average ${x[3].toFixed(1)}${x[4] == null ? '' : ` vs ${x[4].toFixed(1)}`}` : 'No games yet')).join('')}` : ''}
@@ -894,7 +910,7 @@ async function copy(t, m) { try { await navigator.clipboard.writeText(t); toast(
 document.addEventListener('click', async (ev) => {
   if (ev.target === $('#sheet') || ev.target === $('#filters')) return ev.target.close();
   const b = ev.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
-  if (d.ho) { HO.odds = d.ho; store.set('hits', HO); hitsN = 20; return draw(); } if (d.act === 'hgood') { HO.good = !HO.good; store.set('hits', HO); hitsN = 20; return draw(); } if (d.act === 'score') { more = 'score'; tab = 'more'; draw(); scrollTo(0, 0); return; } if (d.ck) { CK[d.ck] = !CK[d.ck]; store.set('quick', CK); const y = scrollY; draw(); scrollTo(0, y); return; } if (d.act === 'ckall') { Object.assign(F, FD, { q: '', lo: -200, hi: 150, when: 'up', sort: 'hit' }); keep(); gm = 'players'; tab = 'props'; shown = 40; draw(); scrollTo(0, 0); return; } if (d.act === 'tmore') { topN = 99; return draw(); } if (d.act === 'bmore') { bestN += 20; return draw(); } if (d.act === 'hmore') { hitsN += 40; return draw(); }
+  if (d.ho) { HO.odds = d.ho; store.set('hits', HO); hitsN = 20; return draw(); } if (d.act === 'hgood') { HO.good = !HO.good; store.set('hits', HO); hitsN = 20; return draw(); } if (d.act === 'score') { more = 'score'; tab = 'more'; draw(); scrollTo(0, 0); return; } if (d.ck) { CK[d.ck] = !CK[d.ck]; store.set('quick', CK); const y = scrollY; draw(); scrollTo(0, y); return; } if (d.act === 'ckall') { Object.assign(F, FD, { q: '', lo: -200, hi: 150, when: 'up', sort: 'hit' }); keep(); gm = 'players'; tab = 'props'; shown = 40; draw(); scrollTo(0, 0); return; } if (d.act === 'fresh') return freshen(true); if (d.act === 'tmore') { topN = 99; return draw(); } if (d.act === 'bmore') { bestN += 20; return draw(); } if (d.act === 'hmore') { hitsN += 40; return draw(); }
   if (d.act === 'boost') return openBoost(); if (d.boost) return addBoost(+d.boost, +d.units);
   if (d.top) openTop(+d.top); else if (d.more != null) { more = d.more; draw(); scrollTo(0, 0); }
   else if (d.gl) openLine(d.gl, +d.side); else if (d.gs) openLine(gsel.x.i, +d.gs);
@@ -1017,7 +1033,7 @@ setInterval(async () => {
   if (document.hidden || !meta || !['best', 'props'].includes(tab) || $('#sheet').open || $('#filters').open || document.activeElement?.tagName === 'INPUT' || Date.now() - Date.parse(meta.updated) < 9 * 6e4) return;
   try { const m = await get('meta.json'); if (m.updated === meta.updated) return; const y = scrollY; await load(); scrollTo(0, y); } catch {}
 }, 9e4);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshApp(); if (tab === 'live') { if (!document.hidden) pollLive(true); return; } if (document.hidden || !day || $('#sheet').open || tab === 'more') return; if (day !== etNow()) { date = null; load(); } else if (!meta || Date.now() - Date.parse(meta.updated) > 18e5) load(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshApp(); if ($('#sheet').open && tab !== 'live' && meta && sheet?.p && !sheet.top && Date.now() - Date.parse(meta.updated) > 6 * 6e4) freshen(); } if (tab === 'live') { if (!document.hidden) pollLive(true); return; } if (document.hidden || !day || $('#sheet').open || tab === 'more') return; if (day !== etNow()) { date = null; load(); } else if (!meta || Date.now() - Date.parse(meta.updated) > 18e5) load(); });
 for (const g in cfg.offG) if (Date.now() - cfg.offG[g] > 6048e5) delete cfg.offG[g]; // forget old games after a week
 try { tab = sessionStorage.getItem('tab') || tab; sessionStorage.removeItem('tab'); } catch {}
 refreshApp();

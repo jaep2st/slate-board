@@ -367,7 +367,7 @@ function describe(row, k, e, ix) {
   const lean = tuneFor(k, row.mk, row.fe || row.alt) * (gone.length ? 0.5 : 1), q = m?.adj == null ? null : row.fair.p + lean * (m.adj - row.fair.p);
   return {
     i: `${k}:${e.id}:${row.pk}:${row.mk}${row.alt ? '~' + row.line : ''}`, ...(row.fe ? { fe: 1 } : {}), ...(row.alt ? { alt: 1 } : {}), ...(row.lv ? { lv: 1 } : {}), ...(row.np ? { np: 1 } : {}), k, e: `${k}:${e.id}`, p: row.player, pid: row.pid, tm: team, m: row.mk, l: row.line,
-    f: r3(row.fair?.p), nb: row.fair?.n || 0, bk: row.bk, ol: row.others,
+    f: r3(row.fair?.p), nb: row.fair?.n || 0, bk: row.bk, ol: row.others, ...(row.side?.length ? { xa: row.side } : {}),
     q: r3(q), q0: r3(m?.adj), ...(role ? { lu: role } : {}), ...(gone.length ? { to: gone } : {}), ...(ms != null ? { ms: r3(ms) } : {}), ...(mins.length >= 8 ? { mn: [r3(mean5(mins.slice(0, 5))), r3(mean5(mins))] } : {}), n: vals.length, sn: m ? [m.over, m.under, m.push] : null, st: streak(vals, row.line),
     sd: l10.length > 4 ? r3(Math.sqrt(l10.reduce((a, b) => a + (b - mean) ** 2, 0) / l10.length)) : null, av: l10.length ? r3(mean) : null,
     g: games.slice(0, 15).map((g) => [etDate(g.t).slice(5), g.opp, g.v, g.home == null ? null : g.home ? 1 : 0]),

@@ -181,6 +181,11 @@ export function readEvent(ev, sport, now, late = false) {
     if (pair[r.side] == null || r.main) pair[r.side] = r.price;
     if (r.main) at.main.add(r.bk);
   }
+  // Exchange prices with no real money behind them: one side only, or a wide gap between the sides. Tested Dec 26-28, they were 3 to 4 times further off than any book.
+  for (const row of rows.values()) for (const at of row.lines.values()) for (const bk of ['novig', 'prophetx']) {
+    const x = at.bk[bk]; if (x && (x[0] == null || x[1] == null || implied(x[0]) + implied(x[1]) > 1.16)) { delete at.bk[bk]; at.main.delete(bk); }
+  }
+  for (const [k, row] of rows) { for (const [l, at] of row.lines) if (!Object.keys(at.bk).length) row.lines.delete(l); if (!row.lines.size) rows.delete(k); }
   // Longshots are mostly priced one way only. Where one player must win (first TD, last TD, first goal),
   // a book's prices are scaled to add up to 100%. Otherwise the margin is a rough allowance.
   const field = {};
@@ -208,7 +213,7 @@ export function readEvent(ev, sport, now, late = false) {
       for (const bk of at.main) if (at.bk[bk][0] != null && at.bk[bk][1] != null) others.push([bk, line, ...at.bk[bk]]);
     // One book's yes/no pair is a weak guide for first and last scorer, so use the whole field from every book instead.
     const own = best.f && !(sport.markets[row.mk].field && best.f.n < 2) ? best.f : null, fair = lessLong(own || rough(row.mk, best.at.bk), sport.markets[row.mk]);
-    out.push({ ...row, lines: undefined, line: best.line, bk: best.at.bk, fair, fe: own ? 0 : 1, others });
+    out.push({ ...row, lines: undefined, line: best.line, bk: best.at.bk, fair, fe: own ? 0 : 1, others, side: Object.keys(best.at.bk).filter((k) => !best.at.main.has(k)) });
     // Big alternate lines, like 100+ yards: up to three per player, from about +200 to +2500.
     const big = [...row.lines].filter(([l, at]) => { const d = Math.max(0, ...Object.values(at.bk).map((x) => (x[0] == null ? 0 : decimal(x[0])))); return l > best.line && d >= 3 && d <= 26; }).sort((a, b) => a[0] - b[0]);
     const pickd = big.length <= 3 ? big : [big[0], big[big.length >> 1], big.at(-1)];

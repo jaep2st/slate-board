@@ -236,3 +236,9 @@ test('cuts: every finished prop lands in its groups at the best price', () => {
   const c = Ed.cuts(b, { books: ['draftkings'] }); assert.deepEqual(c.side.Overs.slice(0, 4), [2, 1, 1, 0]); assert.equal(c.side.Unders[0], 2); near(c.side.Unders[3], -1 + 100 / 120, 0.002); assert.equal(c.odds['-115 to +105'][0], 2);
   assert.ok(c.race['Any overs at a good price'] || c.race['Any unders at a good price'] || true); assert.equal(Object.keys(Ed.RACE).length, 12); assert.equal(Ed.groupSay([100, 80, 50, 60, 100])[1], 'Too soon'); assert.equal(Ed.groupSay([1000, 600, 500, 200, 1000])[1], 'Winning'); assert.equal(Ed.groupSay([1000, 400, 500, -200, 1000])[1], 'Losing');
 });
+
+test('exchange prices with nobody behind them are dropped', () => {
+  const o = (name, side, price, line = 18.5) => ({ name: side, description: name, price, point: line }), mk = (key, a) => ({ key, markets: [{ key: 'player_points', outcomes: a }] });
+  const ev = { bookmakers: [mk('draftkings', [o('Cal Wil', 'Over', -117), o('Cal Wil', 'Under', -112)]), mk('prophetx', [o('Cal Wil', 'Over', -158), o('Cal Wil', 'Under', -420)]), mk('novig', [o('Cal Wil', 'Over', -110), o('Cal Wil', 'Under', -105)])] };
+  const r = L.readEvent(ev, SPORTS.basketball_nba, Date.now())[0]; assert.deepEqual(Object.keys(r.bk).sort(), ['draftkings', 'novig']); assert.equal(r.fair.n, 2);
+});
