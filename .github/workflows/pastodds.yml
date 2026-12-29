@@ -2,7 +2,7 @@ name: Past odds
 on:
   workflow_dispatch:
     inputs:
-      mode: { description: 'check or test', default: 'check' }
+      mode: { description: 'check, test or early', default: 'check' }
       cap: { description: 'most credits this run may use', default: '0' }
 permissions:
   contents: write
