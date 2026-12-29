@@ -21,6 +21,8 @@ const etNow = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_Yo
 const am = (a) => (a == null ? '–' : (a > 0 ? '+' : '') + a), pct = (x, d = 0) => (x == null ? '–' : (x * 100).toFixed(d) + '%'), sg = (x, d = 1) => (x > 0 ? '+' : '') + (x * 100).toFixed(d) + '%';
 const myBooks = () => cfg.books || meta.defaultBooks, C = () => ({ ...cfg, books: myBooks() }), inGame = (p) => p.lv || board().ev[p.e]?.late === 'live', view = (p, side) => mkView(inGame(p) ? { ...p, q: null, f: null, fe: 0, alt: meta.thr?.[p.k]?.[p.m] ? 1 : p.alt } : p, { ...C(), ...(board().ev[p.e]?.late ? { books: Object.keys(meta.books) } : {}), side }); // mid-game prices don't match full-game hit rates
 const yn = (k, m, l) => meta.thr?.[k]?.[m] === l + 0.5, sideName = (s, k, m, l) => (yn(k, m, l) ? (s ? 'No' : 'Yes') : s ? 'Under' : 'Over');
+/** Chosen markets are kept as one string, "Points|Assists". */
+const mks = (f) => (f.market ? f.market.split('|') : []), inMk = (f, p) => !f.market || mks(f).includes(lab(p.k, p.m));
 const lab = (k, m) => meta.markets[k]?.[m] || m, low = (s) => (/^(Pts|Reb\+|Blk|RBI|Hits\+|\d)/.test(s) ? s : s[0].toLowerCase() + s.slice(1));
 const pickText = (m, k, s, l) => (yn(k, m, l) ? (s ? 'No ' + low(lab(k, m)) : lab(k, m)) : `${s ? 'Under' : 'Over'} ${l} ${low(lab(k, m))}`);
 const code = (e, home) => (home ? e.hb : e.ab) || String(home ? e.h : e.a).split(' ').pop().slice(0, 3).toUpperCase();
@@ -264,7 +266,7 @@ function views(b) {
 }
 function propRows() {
   const b = board(), q = F.q.trim().toLowerCase(), live = (e) => begun(e) || e.st;
-  let r = (ckOn() && !F.side ? [0, 1].flatMap((side) => b.props.filter((p) => !side || !yn(p.k, p.m, p.l) || cfg.no).map((p) => view(p, side))) : views(b)).filter(({ p }) => (F.sport === 'all' || p.k === F.sport) && (!F.game || p.e === F.game) && (!F.market || lab(p.k, p.m) === F.market) && (!F.when || !live(b.ev[p.e]) === (F.when === 'up')) && (!q || [p.p, b.ev[p.e].h, b.ev[p.e].a].some((x) => x.toLowerCase().includes(q))));
+  let r = (ckOn() && !F.side ? [0, 1].flatMap((side) => b.props.filter((p) => !side || !yn(p.k, p.m, p.l) || cfg.no).map((p) => view(p, side))) : views(b)).filter(({ p }) => (F.sport === 'all' || p.k === F.sport) && (!F.game || p.e === F.game) && inMk(F, p) && (!F.when || !live(b.ev[p.e]) === (F.when === 'up')) && (!q || [p.p, b.ev[p.e].h, b.ev[p.e].a].some((x) => x.toLowerCase().includes(q))));
   if (F.side) r = r.filter((v) => v.best != null || Object.values(v.p.bk).some((x) => x[v.side] != null)); // only bets a book actually offers on that side
   if (ckOn()) r = r.filter((v) => (live(b.ev[v.p.e]) ? F.when === 'on' && (!CK.hot || hotAt(v.p, v.side, v.p.l)) : passes(v, b)));
   if (ranged(F)) r = r.filter((v) => inOdds(F, v.best));
@@ -279,7 +281,7 @@ const pill = (id, cur, opts, on, at = 'f') => `<label class="pill ${on ? 'on' : 
 const ctx = () => (tab === 'live' ? { live: 1, f: LV.f, d: LF0 } : { f: F, d: FD });
 const NAMES = { side: (x) => ({ over: 'Overs', under: 'Unders' })[x], gp: (x) => `${x}+ games`, min: (x, f) => `${x}%+ ${NS[f.n].toLowerCase()}`, edge: (x) => `${x}%+ edge`, when: (x) => (x === 'up' ? 'Not started' : 'Started'), market: (x) => x, game: (x) => (board().ev[x] ? `${code(board().ev[x], false)} at ${code(board().ev[x], true)}` : 'Game'), sport: (x) => (x === 'all' ? '' : meta.sports[x]) };
 /** Filters switched on, as [key, label]. */
-const active = ({ f, live }) => [...(ranged(f) ? [['odds', oddsText(f)]] : []), ...(f.gp !== 5 ? [['gp', f.gp ? NAMES.gp(f.gp) : 'Any number of games']] : []), ...['side', 'min', 'edge', 'market', ...(live ? ['sport'] : ['when', 'game'])].filter((k) => f[k] && f[k] !== 'all').map((k) => [k, NAMES[k](f[k], f)])];
+const active = ({ f, live }) => [...(ranged(f) ? [['odds', oddsText(f)]] : []), ...(f.gp !== 5 ? [['gp', f.gp ? NAMES.gp(f.gp) : 'Any number of games']] : []), ...mks(f).map((m) => ['mk:' + m, m]), ...['side', 'min', 'edge', ...(live ? ['sport'] : ['when', 'game'])].filter((k) => f[k] && f[k] !== 'all').map((k) => [k, NAMES[k](f[k], f)])];
 const activeRow = (c) => { const x = active(c); return x.length ? `<div class="on">${x.map(([k, n]) => `<button data-fx="${k}" aria-label="Remove ${esc(n)}">${esc(n)}${ico(I.x)}</button>`).join('')}<button class="clear" data-act="freset">Clear all</button></div>` : ''; };
 const tools = (c, id, ph) => { const n = active(c).length; return `<div class="tools"><div class="find">${ico(I.s)}<input type="search" id="${id}" placeholder="${ph}" aria-label="${ph}" value="${esc(c.f.q)}" enterkeyhint="search"></div><button class="fbtn ${n ? 'lit' : ''}" data-act="filters" aria-label="Filters${n ? `, ${n} on` : ''}">${ico(I.f)}${n ? `<b>${n}</b>` : 'Filter'}</button></div>`; };
 const keep = () => { const { gp, side, n, min, edge, lo, hi, when, sort } = F; store.set('filters', { gp, side, n, min, edge, lo, hi, when, sort }); };
@@ -296,7 +298,7 @@ function gamesPart(b, live) {
 function drawFilters() {
   const c = ctx(), { f, live } = c, b = live ? LB() : board(), box = $('#filters'), y = box.scrollTop, opt = (k, xs) => `<div class="opts ${k === 'min' ? 'tight' : ''}">${xs.map(([v, n]) => `<button class="opt" data-ff="${k}" data-v="${esc(v ?? '')}" aria-pressed="${String(f[k] ?? '') === String(v ?? '')}">${esc(n)}</button>`).join('')}</div>`;
   const cnt = {}; for (const p of live ? liveMarkets() : b.props) if (live || F.sport === 'all' || p.k === F.sport) { const m = lab(p.k, p.m); cnt[m] = (cnt[m] || 0) + 1; }
-  let mk = Object.entries(cnt).sort((x, y) => y[1] - x[1]).map(([m]) => m); const many = mk.length > 14 && !allMk; if (many) mk = mk.slice(0, 12); if (f.market && !mk.includes(f.market)) mk.unshift(f.market);
+  let mk = Object.entries(cnt).sort((x, y) => y[1] - x[1]).map(([m]) => m); const many = mk.length > 14 && !allMk; if (many) mk = mk.slice(0, 12); mk.unshift(...mks(f).filter((m) => !mk.includes(m)));
   const lo = f.lo == null ? 0 : ODDS.indexOf(f.lo), hi = f.hi == null ? TOP : ODDS.indexOf(f.hi), sp = [...new Set(liveOn().map(([, e]) => e.k))];
   const gp = gamesPart(b, live), gnote = '<p class="dim sm" style="margin-top:10px">Tap a league to see its games. Anything you turn off is hidden everywhere in the app. A league stays off until you turn it back on.</p>';
   if (only) { box.innerHTML = `<div class="bar"><span class="grab"></span><button data-act="allon">All on</button><b>Games</b><button data-act="fclose">Done</button></div><div class="in fin">${gp}${gnote}</div>`; box.scrollTop = y; return; }
@@ -309,7 +311,7 @@ function drawFilters() {
   ${live ? '' : `<h3>Edge at least</h3>${opt('edge', [[0, 'Any'], [1, '1%'], [2, '2%'], [4, '4%'], [6, '6%']])}<h3>Start</h3>${opt('when', [['', 'All'], ['up', 'Not started'], ['on', 'Started']])}`}
   <h3>Leagues and games</h3><div class="lgs">${gp}</div>${gnote}
   ${live && sp.length > 1 ? `<h3>Sport</h3>${opt('sport', [['', 'All'], ...sp.map((k) => [k, meta.sports[k]])])}` : ''}
-  <h3>Market</h3>${opt('market', [['', 'All'], ...mk.map((m) => [m, m])])}${many ? '<button class="see" data-act="fmk">Show every market</button>' : ''}
+  <h3>Market</h3><p class="dim sm" style="margin-bottom:10px">Pick as many as you like.</p><div class="opts">${[['', 'All'], ...mk.map((m) => [m, m])].map(([v, n]) => `<button class="opt" data-ff="market" data-v="${esc(v)}" aria-pressed="${v ? mks(f).includes(v) : !f.market}">${esc(n)}</button>`).join('')}</div>${many ? '<button class="see" data-act="fmk">Show every market</button>' : ''}
   <h3>Sort by</h3>${opt('sort', live ? LSORTS : SORTS)}
   ${live ? '' : `<h3>More</h3><div class="opts"><button class="opt" data-act="no" aria-pressed="${!!cfg.no}">Include “No” scorer bets</button><button class="opt" data-act="copy">Copy top 10</button><button class="opt" data-act="csv">Save CSV</button></div><h3>Your views</h3><div class="opts">${mine.map(([n], i) => `<button class="opt" data-vdel="${i}" aria-label="Delete ${esc(n)}">${esc(n)}${ico(I.x)}</button>`).join('')}<button class="opt" data-act="vsave">Save these filters</button></div>`}
   </div><div class="dock"><button class="btn" data-act="fclose" id="fgo">${go(c)}</button></div>`;
@@ -318,8 +320,8 @@ function drawFilters() {
 const go = (c) => { if (c.live) return 'Show plays'; const n = propRows().length; return n ? `Show ${n.toLocaleString()} bet${n > 1 ? 's' : ''}` : 'No bets match'; };
 /** Redraw whatever is behind the panel. */
 function refilter() { if (tab === 'live') { LV.more = 8; drawLive(true); } else { shown = 40; keep(); draw(); } }
-function setF(k, v) { const { f, live } = ctx(); f[k] = ['min', 'edge', 'gp'].includes(k) ? +v : v; if (live && k !== 'n' && k !== 'sort') LV.typed = {}; if (k === 'sport') f.market = ''; }
-function clearF(k) { const { f, d } = ctx(); if (k === 'odds') f.lo = f.hi = null; else f[k] = d[k]; if (tab === 'live') LV.typed = {}; }
+function setF(k, v) { const { f, live } = ctx(); if (k === 'market' && v) { const x = mks(f); v = (x.includes(v) ? x.filter((m) => m !== v) : [...x, v]).join('|'); } f[k] = ['min', 'edge', 'gp'].includes(k) ? +v : v; if (live && k !== 'n' && k !== 'sort') LV.typed = {}; if (k === 'sport') f.market = ''; }
+function clearF(k) { if (k.startsWith('mk:')) { const { f } = ctx(); f.market = mks(f).filter((m) => m !== k.slice(3)).join('|'); LV.typed = {}; return; } const { f, d } = ctx(); if (k === 'odds') f.lo = f.hi = null; else f[k] = d[k]; if (tab === 'live') LV.typed = {}; }
 
 /* ---------- Game lines: spread, moneyline, total ---------- */
 let gm = store.get('mode', 'players');
@@ -608,7 +610,7 @@ function plays() {
   const on = new Set(liveOn().map(([k]) => k)), out = [], f = LV.f, q = f.q.trim().toLowerCase(), all = filtered();
   for (const p of LB().props) {
     const spec = LIVE[p.k]?.m[p.m]; if (!on.has(p.e) || !spec?.[1] || p.lv || p.off || !p.tm || !(canLive(p) || (p.alt && ranged(f)))) continue;
-    if ((LV.pick && p.e !== LV.pick) || (f.sport && p.k !== f.sport) || (f.market && lab(p.k, p.m) !== f.market) || (q && ![p.p, LB().ev[p.e].h, LB().ev[p.e].a].some((x) => x.toLowerCase().includes(q)))) continue;
+    if ((LV.pick && p.e !== LV.pick) || (f.sport && p.k !== f.sport) || !inMk(f, p) || (q && ![p.p, LB().ev[p.e].h, LB().ev[p.e].a].some((x) => x.toLowerCase().includes(q)))) continue;
     if (!all && (p.inj || p.n < 8 || p.fe || (p.nb || 0) < 3)) continue;
     const td = toScore(p.k, p.m); if (td && p.l !== 0.5) continue;
     if (f.side === 'under' && (td || p.alt)) continue;
