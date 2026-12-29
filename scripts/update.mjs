@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS, PRIOR_FIRST } from './config.mjs';
 import { view, pickBest, pickLong, pickSteady, hitList, bigList, needles, pickLines, gradeLine, isStrong, gradePlay } from '../site/core.js';
 import { LIVE, price, toScore, gameState, sameGame, readSummary, nowOf, bestLive, bestRule, tallyLive } from '../site/live.js';
-import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList, bestList, score, hold } from '../site/edge.js';
+import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList, bestList, score, hold, listTotals } from '../site/edge.js';
 import { oddsNeed, slowdown, etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, absences, missingShare, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
@@ -566,6 +566,21 @@ async function sendPulls() {
   const text = xs.slice(0, 6).map((x) => { const p = b.props.find((y) => y.i === x.i), m = SPORTS[p.k].markets[p.m]; return `${x.who}, ${m.thr === x.l + 0.5 ? (x.s ? 'no ' : '') + m.label : `${x.s ? 'under' : 'over'} ${x.l} ${m.label}`}\n${x.out[0]}. ${x.out[1]}`; }).concat(xs.length > 6 ? [`And ${xs.length - 6} more on the site.`] : []).join('\n\n');
   if (await post(xs.length === 1 ? 'Pick pulled' : `${xs.length} picks pulled`, text)) { al.pn++; for (const x of xs) x.told = 1; console.log(`Pulled picks sent: ${xs.length}`); } else notes.push('A pulled pick message did not go through.');
 }
+/** Keep every pick from the other lists too, at the price it first showed, so all lists can be compared fairly. */
+function logLists() {
+  const b = boards[today], lg = (b.lg ||= {}), ps = upcoming(b).filter((p) => NOW - Date.parse(p.at) < H), vs = ps.filter((p) => !p.off && !p.lv).map((p) => view(p, { books: DEFAULT_BOOKS }));
+  const now = { steady: pickSteady(vs), value: pickBest(vs, {}).slice(0, 8).filter(isStrong), hits: Object.values(Object.groupBy(ps, (p) => p.k)).flatMap((q) => hitList(q, { books: DEFAULT_BOOKS, odds: 'mid', per: 10, skip: isYes })) };
+  for (const [n, L] of Object.entries(now)) { const a = (lg[n] ||= []); for (const v of L) { const p = v.p; if (v.best == null || a.some((x) => x.i === p.i && x.s === v.side)) continue; a.push({ i: p.i, e: p.e, s: v.side, l: p.l, price: v.best, bk: v.book }); } }
+}
+/** Closing price and result for every logged pick, then the scoreboard totals. */
+function scoreboard(b) {
+  const by = new Map(b.props.map((p) => [p.i, p])), id = (x) => x.i.replace(/~.*$/, '') + x.s, L = { best: b.bp, strong: b.sp, needles: b.nd, ...b.lg };
+  for (const x of Object.values(L).flatMap((a) => a || [])) { const p = by.get(x.i), e = b.ev[x.e || p?.e]; if (!p || !e || !(Date.parse(e.t) <= NOW)) continue;
+    if (x.clv === undefined) { const c = closing(b, { ...x, id: x.i, e: p.e, k: p.k, m: p.m }, sig.steps); x.clv = c == null ? null : r3(c); }
+    if (!x.r) { if (e.st === 'x') x.r = 'void'; else if (p.res != null) x.r = p.res === 'dnp' ? 'void' : p.res === x.l ? 'push' : p.res > x.l === !x.s ? 'win' : 'loss'; } }
+  const pk = (b.pk || []).filter((x) => !x.held), had = new Set(pk.map((x) => x.id.replace(/~.*$/, '') + x.s));
+  return Object.fromEntries(Object.entries({ prices: pk, both: (b.bp || []).filter((x) => had.has(id(x))), ...L }).filter(([, a]) => a?.length).map(([n, a]) => [n, listTotals(a).map((x) => Math.round(x * 1e4) / 1e4)]));
+}
 function gradeStrong(b, list = b.sp) {
   const o = [0, 0, 0, 0]; for (const x of list || []) { const res = b.props.find((p) => p.i === x.i)?.res; if (typeof res !== 'number' || res === x.l) continue; const w = res > x.l === !x.s; o[0]++; o[1] += w ? 1 : 0; o[2] += 1 / decimal(x.price); o[3] += w ? decimal(x.price) - 1 : -1; } return o;
 }
@@ -740,12 +755,12 @@ async function main() {
   logPlays(dates);
   await attempt('Live record', () => logLive(dates));
   lockNeedles();
-  logStrong(); pullPlays(); logBest();
+  logStrong(); pullPlays(); logBest(); logLists();
   for (const d of dates) {
     const b = boards[d];
     if (!b.props.length && !b.lines?.length) continue;
-    save(f('boards', d + '.json'), b);
-    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); report[d].hits = gradeHits(b); report[d].strong = gradeStrong(b); report[d].best3 = gradeStrong(b, b.bp); report[d].pulled = gradeStrong(b, (b.bp || []).filter((x) => x.out)); report[d].longs = gradeLong(b); report[d].live = tallyLive(b.lc || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
+    const sb = d <= today ? scoreboard(b) : null; save(f('boards', d + '.json'), b);
+    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); report[d].hits = gradeHits(b); report[d].strong = gradeStrong(b); report[d].sb = sb; report[d].best3 = gradeStrong(b, b.bp); report[d].pulled = gradeStrong(b, (b.bp || []).filter((x) => x.out)); report[d].longs = gradeLong(b); report[d].live = tallyLive(b.lc || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
   }
   save(f('report.json'), report);
   Object.assign(sig, judge(report)); save(f('signals.json'), sig);

@@ -146,6 +146,20 @@ export function closing(b, x, steps) {
 export function tallyPlays(list) {
   const o = {}; for (const x of list) for (const g of [x.kind, 'book ' + x.bk]) { const t = (o[g] ??= [0, 0, 0, 0, 0, 0, 0]); if (x.clv != null) { t[0]++; t[1] += x.clv; t[2] += x.clv ** 2; if (x.clv > 0) t[3]++; } if (x.r === 'win' || x.r === 'loss') { t[4]++; t[5] += x.r === 'win' ? 1 : 0; t[6] += x.r === 'win' ? dec(x.price) - 1 : -1; } } return o;
 }
+/** Pick rules are frozen from this day, so every list's record from here on is a fair test. */
+export const LOCKED = '2026-12-29';
+/** The lists on the scoreboard. Each is judged on every pick it showed, at the price when it first showed. */
+export const LISTS = { prices: 'Best prices', best: 'Best right now', strong: 'Strong plays', both: 'On both lists', steady: 'Steady', value: 'Value', hits: 'Hit rates', needles: 'Needles' };
+/** Totals for one list: [checked at the close, sum, sum of squares, beat it, graded, won, break-even wins, profit, profit squared]. */
+export function listTotals(xs) {
+  const t = [0, 0, 0, 0, 0, 0, 0, 0, 0]; for (const x of xs) { if (x.clv != null) { t[0]++; t[1] += x.clv; t[2] += x.clv ** 2; if (x.clv > 0) t[3]++; } if (x.r === 'win' || x.r === 'loss') { const w = x.r === 'win', u = w ? dec(x.price) - 1 : -1; t[4]++; t[5] += +w; t[6] += 1 / dec(x.price); t[7] += u; t[8] += u * u; } } return t;
+}
+/** Is a list working? The closing price answers first, results have the last word once there are enough. Returns [1, 0 or -1, word]. */
+export function verdict(t) {
+  const [n, s, q, , g, , , p, pq] = t, side = (k, sum, sq, min) => { if (k < min) return null; const m = sum / k, se = Math.sqrt(Math.max(1e-9, sq / k - m * m) / k); return m - 1.64 * se > 0 ? 1 : m + 1.64 * se < 0 ? -1 : 0; };
+  const c = side(n, s, q, 100), r = side(g, p, pq, 500); if (c == null && r == null) return [0, 'Too soon'];
+  if (r) return r > 0 && c !== -1 ? [1, 'Making money'] : [-1, r > 0 ? 'Mixed' : 'Losing']; return c > 0 ? [1, 'Beating the market'] : c < 0 ? [-1, 'Behind the market'] : [0, 'No clear edge'];
+}
 /** Hold back a kind once 100 plays show it losing to the closing price by more than luck explains. It keeps being graded, so it can come back. */
 export function judge(report) {
   const kinds = {}, books = {};

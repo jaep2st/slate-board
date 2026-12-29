@@ -222,3 +222,10 @@ test('missing share counts recent production of everyone who is out', () => {
   const logs = new Map(['1', '2'].map((id, j) => [id, ev.map((e) => ({ id: e.id, team: 'T', s: e.p[j][3] }))])), ab = L.absences({ logs }, 'T', { t: '2026-12-10T00:00:00Z' }, ev, (id) => id === '1');
   near(L.missingShare(ab, { stats: ['rebounds'] }, new Set(['rebounds'])), 0.75); assert.equal(ab.out[0].nm, 'A One'); near(ab.out[0].min, 30);
 });
+
+test('scoreboard: totals and verdicts wait for enough picks', () => {
+  const t = Ed.listTotals([{ price: 100, r: 'win', clv: 0.04 }, { price: 100, r: 'loss', clv: -0.02 }, { price: -200, r: 'void', clv: null }]);
+  assert.deepEqual([t[0], t[3], t[4], t[5], t[7]], [2, 1, 2, 1, 0]); near(t[1], 0.02); assert.equal(Ed.verdict(t)[1], 'Too soon');
+  const many = (n, c, w) => Ed.listTotals(Array.from({ length: n }, (_, i) => ({ price: 100, r: i / n < w ? 'win' : 'loss', clv: c + (i % 2 ? 0.02 : -0.02) })));
+  assert.equal(Ed.verdict(many(150, 0.02, 0.5))[1], 'Beating the market'); assert.equal(Ed.verdict(many(150, -0.02, 0.5))[1], 'Behind the market'); assert.equal(Ed.verdict(many(600, 0.02, 0.6))[1], 'Making money'); assert.equal(Ed.verdict(many(600, 0.02, 0.4))[1], 'Losing');
+});
