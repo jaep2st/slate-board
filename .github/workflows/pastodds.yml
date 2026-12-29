@@ -1,0 +1,23 @@
+name: Past odds
+on:
+  workflow_dispatch:
+    inputs:
+      mode: { description: 'check or test', default: 'check' }
+      cap: { description: 'most credits this run may use', default: '0' }
+permissions:
+  contents: write
+concurrency: { group: pastodds, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/pastodds.mjs
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          MODE: ${{ inputs.mode }}
+          CAP: ${{ inputs.cap }}
+          GH_TOKEN: ${{ github.token }}
