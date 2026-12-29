@@ -147,7 +147,7 @@ export function tallyPlays(list) {
   const o = {}; for (const x of list) for (const g of [x.kind, 'book ' + x.bk]) { const t = (o[g] ??= [0, 0, 0, 0, 0, 0, 0]); if (x.clv != null) { t[0]++; t[1] += x.clv; t[2] += x.clv ** 2; if (x.clv > 0) t[3]++; } if (x.r === 'win' || x.r === 'loss') { t[4]++; t[5] += x.r === 'win' ? 1 : 0; t[6] += x.r === 'win' ? dec(x.price) - 1 : -1; } } return o;
 }
 /** Pick rules are frozen from this day, so every list's record from here on is a fair test. */
-export const LOCKED = '2026-12-29';
+export const LOCKED = '2026-12-30';
 /** The lists on the scoreboard. Each is judged on every pick it showed, at the price when it first showed. */
 export const LISTS = { prices: 'Best prices', best: 'Best by stats', strong: 'Strong plays', both: 'On both lists', steady: 'Steady', value: 'Value', hits: 'Hit rates', needles: 'Needles', big: 'Big plays', lines: 'Game lines', card: 'Daily phone picks', live: 'Live calls' };
 /** Totals for one list: [checked at the close, sum, sum of squares, beat it, graded, won, break-even wins, profit, profit squared]. */
@@ -155,7 +155,7 @@ export function listTotals(xs) {
   const t = [0, 0, 0, 0, 0, 0, 0, 0, 0]; for (const x of xs) { if (x.clv != null) { t[0]++; t[1] += x.clv; t[2] += x.clv ** 2; if (x.clv > 0) t[3]++; } if (x.r === 'win' || x.r === 'loss') { const w = x.r === 'win', u = w ? dec(x.price) - 1 : -1; t[4]++; t[5] += +w; t[6] += 1 / dec(x.price); t[7] += u; t[8] += u * u; } } return t;
 }
 /**
- * The formula race. This list was fixed on Dec 29 and is judged only on games from then on, so old luck can't pick the winner.
+ * The formula race. This list was fixed on Dec 29 and is judged only on games from Dec 30 on, when the books became his own four, so old luck can't pick the winner.
  * x: side (1 = under), ev = price against fair, net = score, l10 and season hit rates, d = decimal odds, match = opponent on his side.
  */
 export const RACE = {

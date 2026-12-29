@@ -121,7 +121,7 @@ export const BOOKS = {
   bovada: { n: 'Bovada', w: 1 }, betonlineag: { n: 'BetOnline', w: 1 },
   pinnacle: { n: 'Pinnacle', w: 3 }, novig: { n: 'Novig', w: 2 }, prophetx: { n: 'ProphetX', w: 2 },
 };
-export const DEFAULT_BOOKS = ['draftkings', 'fanduel', 'betmgm', 'betrivers', 'fanatics', 'hardrock'];
+export const DEFAULT_BOOKS = ['draftkings', 'fanduel', 'betmgm', 'betrivers'];
 
 export const PRIOR_FIRST = 100; // first and last scorer bets: tested on 220 NBA games, past hits say little about the next one
 export const PRIOR_GAMES = 30;   // how many games of evidence the market price is worth

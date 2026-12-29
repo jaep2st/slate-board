@@ -561,7 +561,7 @@ function pullPlays() {
 /** Tell his phone when a play from the top of the list is pulled. One message for the lot, four a day at most, 9am to midnight. */
 async function sendPulls() {
   const b = boards[today], al = (state.alerts ||= {}); if (!TOPIC || etClock < 9) return;
-  const xs = [...(b.bp || []), ...(b.cp || [])].filter((x) => x.out && (x.top || x.net >= 5) && !x.told && Date.parse(b.ev[x.e]?.t) > NOW); if (!xs.length) return;
+  const xs = [...(b.bp || []), ...(b.cp || [])].filter((x) => x.out && (x.top || x.net >= 5) && !x.told && (!x.bk || DEFAULT_BOOKS.includes(x.bk)) && Date.parse(b.ev[x.e]?.t) > NOW); if (!xs.length) return;
   if (al.pd !== today) { al.pd = today; al.pn = 0; } if (al.pn >= 4) return;
   const text = xs.slice(0, 6).map((x) => { const p = b.props.find((y) => y.i === x.i), m = SPORTS[p.k].markets[p.m]; return `${x.who}, ${m.thr === x.l + 0.5 ? (x.s ? 'no ' : '') + m.label : `${x.s ? 'under' : 'over'} ${x.l} ${m.label}`}\n${x.out[0]}. ${x.out[1]}`; }).concat(xs.length > 6 ? [`And ${xs.length - 6} more on the site.`] : []).join('\n\n');
   if (await post(xs.length === 1 ? 'Pick pulled' : `${xs.length} picks pulled`, text)) { al.pn++; for (const x of xs) x.told = 1; console.log(`Pulled picks sent: ${xs.length}`); } else notes.push('A pulled pick message did not go through.');
