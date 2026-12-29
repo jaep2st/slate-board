@@ -21,7 +21,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { SPORTS, DEFAULT_BOOKS } from './config.mjs';
 import { buildIndex, findLog, statValue, readEvent, absences, missingShare, norm, etDate, r3, hitModel, toMinutes } from './lib.mjs';
-import { cuts, RACE, topPlays, closing } from '../site/edge.js';
+import { cuts, RACE, topPlays, closing, boostPlays } from '../site/edge.js';
 import { view, dec } from '../site/core.js';
 
 const PUB = process.env.PUB || 'pub', STORE = process.env.STORE || 'past/odds.bin', secret = () => crypto.createHash('sha256').update('slate-past:' + KEY).digest();
@@ -75,6 +75,20 @@ function replay(when, ps, close, ev, id, half) {
     note('6 sharp books ' + (x.sharp == null ? 'none' : x.sharp >= 0.03 ? 'say 3%+' : 'say 0-3%'), x); note('7 ' + (x.price > 0 ? 'plus money' : 'minus odds'), x); note('8 ' + p.k + ' ' + p.m.slice(7), x); }
   for (const p of P) for (const x of run([{ ...p, q: null, f: p.f }].map((y) => ({ ...y, q: y.f })))) note('9 without the past games check', x);
 }
+/** The boost finder on saved odds: 30% boosts, singles and three legs, one book at a time. Errors are worked out by game or by day, since bets in one game move together. */
+const B = {}, days = {}, clus = (g, c, u, plain, ev) => { const t = (B[g] ??= {}), x = (t[c] ??= [0, 0, 0, 0, 0]); x[0]++; x[1] += u; x[2] += plain; x[3] += +(u > 0); x[4] += ev; };
+function settle(g, c, w) { const o = w.legs.map((x) => (typeof x.p.res !== 'number' ? null : x.p.res === x.l ? 0 : x.p.res > x.l === !x.s ? 1 : -1)); if (o.some((x) => x == null || x === 0)) return; const win = o.every((x) => x > 0); clus(g, c, win ? w.pay - 1 : -1, win ? w.d - 1 : -1, w.ev); }
+function boosts(when, d, ev, id, ps, k) {
+  const at = '2026-01-01T00:00:00Z', P = ps.map((p) => ({ ...p, at })), E = { ...ev, t: '2026-01-01T05:00:00Z' }, now = Date.parse(at) + 1; { const x = (days[when + '|' + d] ??= { ev: {}, props: [], lines: [] }); x.ev[id] = E; x.props.push(...P); }
+  for (const book of DEFAULT_BOOKS) boostPlays({ ev: { [id]: E }, props: P, lines: [] }, { book, pct: 30, legs: 1, lo: 2, hi: 6, sig: sigs(), now }).plays.forEach((w, i) => { if (i < 3) { settle(`${when} singles, top 3 in each game`, id, w); settle(`${when} singles, top 3 in each game, ${k}`, id, w); } });
+}
+function boostDays() {
+  const now = Date.parse('2026-01-01T00:00:01Z');
+  for (const [key, b] of Object.entries(days)) { const [when, d] = key.split('|'), h = d < '2026-12-04' ? 1 : 2;
+    for (const book of DEFAULT_BOOKS) { boostPlays(b, { book, pct: 30, legs: 1, lo: 2, hi: 6, sig: sigs(), now }).plays.forEach((w, i) => { if (!i) { settle(`${when} best single of the day`, d, w); settle(`${when} best single of the day, half ${h}`, d, w); } settle(`${when} five best singles of the day`, d, w); });
+      boostPlays(b, { book, pct: 30, legs: 3, lo: 2, hi: 6, sig: sigs(), now }).plays.forEach((w, i) => { if (!i) settle(`${when} best 3-leg of the day`, d, w); settle(`${when} three best 3-legs of the day`, d, w); }); } }
+  for (const [g, t] of Object.entries(B).sort()) { const c = Object.values(t), n = c.reduce((a, x) => a + x[0], 0), u = c.reduce((a, x) => a + x[1], 0), m = u / n, se = Math.sqrt(c.reduce((a, x) => a + (x[1] - m * x[0]) ** 2, 0)) / n, sum = (i) => c.reduce((a, x) => a + x[i], 0) / n * 100; console.log(`RESULT: BOOST ${g.padEnd(50)} ${n} bets, ${c.length} groups, boosted ${(m * 100).toFixed(1)}% +-${(se * 100).toFixed(1)}, unboosted ${sum(2).toFixed(1)}%, won ${sum(3).toFixed(1)}%, finder expected ${sum(4).toFixed(1)}%`); }
+}
 async function test() {
   const past = fs.existsSync(STORE) ? open(fs.readFileSync(STORE)) : { ids: {}, odds: {} }, bag = EARLY ? (past.early ??= {}) : past.odds, db = Object.fromEntries(Object.keys(PLAN).map((k) => [k, Object.values(JSON.parse(zlib.gunzipSync(fs.readFileSync(`${PUB}/data/db/${k}.json.gz`))).ev)]));
   const pick = (k) => db[k].filter((e) => e.p?.length && !e.dup && etDate(e.t) >= PLAN[k].from && etDate(e.t) < UNTIL).map((e) => [crypto.createHash('md5').update(k + e.id).digest('hex'), e]).sort((x, y) => (x[0] < y[0] ? -1 : 1)).map((x) => x[1]); // a fixed shuffle, so games are not hand picked
@@ -101,14 +115,14 @@ async function test() {
     if (k === 'basketball_nba') for (const t of [e.h, e.a]) { ab[t] = absences(ix, t, e, db[k], (id) => !in1.has(id)); const o = (ab[t]?.out || []).filter((x) => x.min >= 8).slice(0, 6).map((x) => [x.nm, Math.round(x.min)]); if (o.length) aw[t] = o; }
     const read = (raw, mins) => readEvent({ home_team: e.h, away_team: e.a, bookmakers: raw }, SPORTS[k], Date.parse(e.t) - mins * 6e4).filter((r) => !r.alt).map((r) => facts({ ...r, pid: who(r.player) }, k, e, ix, here, ab)), ps = read(raw, EARLY ? HOURS * 60 : 20);
     if (EARLY) follow(ps, read(past.odds[`${k}:${e.id}`], 20)); props += ps.length; noRes += ps.filter((p) => p.res == null).length; thin += ps.filter((p) => p.n < 10).length; nG++;
-    if (LISTS) { const ev = { k, h: e.h, a: e.a, t: e.t }, id = `${k}:${e.id}`; replay('late', ps, ps, ev, id, d < '2026-12-04' ? 0 : 1); if (past.early?.[id]?.length) replay('early', read(past.early[id], HOURS * 60), ps, ev, id, d < '2026-12-04' ? 0 : 1); continue; }
+    if (LISTS) { const ev = { k, h: e.h, a: e.a, t: e.t }, id = `${k}:${e.id}`; replay('late', ps, ps, ev, id, d < '2026-12-04' ? 0 : 1); boosts('late', d, ev, id, ps, k); if (past.early?.[id]?.length) boosts('early', d, ev, id, read(past.early[id], HOURS * 60), k); if (past.early?.[id]?.length) replay('early', read(past.early[id], HOURS * 60), ps, ev, id, d < '2026-12-04' ? 0 : 1); continue; }
     { const no = ps.filter((p) => p.res == null); if (nG <= 6) console.log(`RESULT: ${k} ${e.a} at ${e.h}: ${ps.length} props, box ${e.p.length} players, no result ${no.length}: ${no.slice(0, 5).map((p) => `${p.p}/${p.m.slice(7)}/${p.res == null && here.has(norm(p.p)) ? 'in box ' + Object.keys(here.get(norm(p.p))).slice(0, 5) : 'not in box'}/n${p.n}`).join('; ')}`); }
     const c = cuts({ ev: { [`${k}:${e.id}`]: { k, h: e.h, a: e.a, t: e.t, aw } }, lines: [], props: ps }, { books: DEFAULT_BOOKS, name: (p) => SPORTS[p.k].markets[p.m]?.label || p.m, skip: isYes });
     add(all, c); add(half[d < '2026-12-04' ? 0 : 1], c); add((bySport[k] ??= {}), c);
   }
   console.log(`RESULT: ${nG} games, ${props} props, ${noRes} without a result, ${thin} with under 10 past games`);
   if (EARLY || LISTS) for (const [k, t] of Object.entries(tally).sort()) { const se = (s, q, n) => (Math.sqrt(Math.max(0, q / n - (s / n) ** 2) / n) * 100).toFixed(1); console.log(`RESULT: FOLLOW ${k.padEnd(46)} ${t.n ? `against late fair ${((t.s / t.n) * 100).toFixed(1)}% +-${se(t.s, t.q, t.n)} on ${t.n};` : ''} ${t.g ? `return ${((t.p / t.g) * 100).toFixed(1)}% +-${se(t.p, t.pq, t.g)} on ${t.g}, won ${((t.w / t.g) * 100).toFixed(1)} needed ${((t.i / t.g) * 100).toFixed(1)}` : ''}`); }
-  if (LISTS) return;
+  if (LISTS) return boostDays();
   const show = (title, S, only) => { for (const s of only || Object.keys(S)) { if (!S[s]) continue; console.log(`RESULT: == ${title} / ${s}`); for (const [k, t] of Object.entries(S[s]).filter(([, t]) => t[0] >= (s === 'race' ? 1 : 20)).sort((x, y) => y[1][3] / y[1][0] - x[1][3] / x[1][0])) console.log(`RESULT:   ${k.padEnd(46)} ${say(t)}`); } };
   show('ALL', all); show('first half', half[0], ['race', 'mix', 'side', 'price']); show('second half', half[1], ['race', 'mix', 'side', 'price']); for (const k in bySport) show(k, bySport[k], ['race', 'mix', 'side']);
 }
