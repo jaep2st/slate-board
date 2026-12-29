@@ -38,7 +38,7 @@ function facts(row, k, e, ix, here, ab) {
   games.sort((x, y) => (x.t < y.t ? 1 : -1)); const vals = games.map((g) => g.v), l10 = vals.slice(0, 10), mins = games.map((g) => g.s.minutes).filter((x) => x > 0);
   const team = games.find((g) => g.team === e.h || g.team === e.a)?.team ?? null, home = team == null ? null : team === e.h, opp = team == null ? null : home ? e.a : e.h, rk = opp && ix.ranks[row.mk]?.by[opp];
   const split = (h) => { const x = games.filter((g) => g.home === h && g.v !== row.line); return [x.filter((g) => g.v > row.line).length, x.length]; }, cnt = (f) => vals.filter(f).length, ms = team && ab[team]?.all.length ? missingShare(ab[team], spec, ix.known) : null;
-  const me = here.get(norm(row.player)), res = me && (k !== 'basketball_nba' || me.minutes > 0) ? statValue(spec, me, ix.known) : null;
+  const me = here.get(row.pid || norm(row.player)), res = me && (k !== 'basketball_nba' || me.minutes > 0) ? statValue(spec, me, ix.known) : null;
   return { i: `${k}:${e.id}:${row.pk}:${row.mk}`, k, e: `${k}:${e.id}`, p: row.player, tm: team, m: row.mk, l: row.line, f: r3(row.fair?.p), nb: row.fair?.n || 0, bk: row.bk, ol: row.others, fe: row.fe, ...(row.alt ? { alt: 1 } : {}),
     n: vals.length, sn: vals.length ? [cnt((v) => v > row.line), cnt((v) => v < row.line), cnt((v) => v === row.line)] : null, st: 0, av: l10.length ? r3(mean(l10)) : null, ...(mins.length >= 8 ? { mn: [r3(mean(mins.slice(0, 5))), r3(mean(mins))] } : {}), ...(ms != null ? { ms: r3(ms) } : {}),
     g: games.slice(0, 15).map((g) => [etDate(g.t).slice(5), g.opp, g.v, g.home == null ? null : g.home ? 1 : 0]), sp: home == null ? null : { h: split(true), a: split(false) }, hm: home,
@@ -68,10 +68,11 @@ async function test() {
   const all = {}, half = [{}, {}], bySport = {}, ixs = {}; let props = 0, noRes = 0, thin = 0, nG = 0;
   for (const k of Object.keys(PLAN)) for (const e of todo[k]) {
     const raw = past.odds[`${k}:${e.id}`]; if (!raw?.length) continue; const d = etDate(e.t), ix = (ixs[k + d] ??= buildIndex(db[k].filter((x) => etDate(x.t) < d), SPORTS[k]));
-    const here = new Map(e.p.map((x) => [norm(x[1]), x[3]])), in1 = new Set(e.p.filter((x) => k !== 'basketball_nba' || x[3].minutes > 0).map((x) => x[0])), ab = {}, aw = {};
+    const here = new Map(e.p.flatMap((x) => [[norm(x[1]), x[3]], ...(x[0] ? [[x[0], x[3]]] : [])])), short = new Map(); for (const x of e.p) { const w = norm(x[1]).split(' '), q = w[0][0] + ' ' + w.at(-1); short.set(q, short.has(q) ? null : x[0]); }
+    const who = (n) => e.p.find((x) => norm(x[1]) === norm(n))?.[0] || short.get(norm(n)[0] + ' ' + norm(n).split(' ').at(-1)) || null,  in1 = new Set(e.p.filter((x) => k !== 'basketball_nba' || x[3].minutes > 0).map((x) => x[0])), ab = {}, aw = {};
     if (k === 'basketball_nba') for (const t of [e.h, e.a]) { ab[t] = absences(ix, t, e, db[k], (id) => !in1.has(id)); const o = (ab[t]?.out || []).filter((x) => x.min >= 8).slice(0, 6).map((x) => [x.nm, Math.round(x.min)]); if (o.length) aw[t] = o; }
-    const ps = readEvent({ home_team: e.h, away_team: e.a, bookmakers: raw }, SPORTS[k], Date.parse(e.t) - 12e5).filter((r) => !r.alt).map((r) => facts(r, k, e, ix, here, ab)); props += ps.length; noRes += ps.filter((p) => p.res == null).length; thin += ps.filter((p) => p.n < 10).length; nG++;
-    { const no = ps.filter((p) => p.res == null); if (nG <= 6) console.log(`RESULT: ${k} ${e.a} at ${e.h}: ${ps.length} props, box ${e.p.length} players, no result ${no.length}: ${no.slice(0, 5).map((p) => `${p.p}/${p.m.slice(7)}/${here.has(norm(p.p)) ? 'in box ' + Object.keys(here.get(norm(p.p))).slice(0, 5) : 'not in box'}/n${p.n}`).join('; ')}`); }
+    const ps = readEvent({ home_team: e.h, away_team: e.a, bookmakers: raw }, SPORTS[k], Date.parse(e.t) - 12e5).filter((r) => !r.alt).map((r) => facts({ ...r, pid: who(r.player) }, k, e, ix, here, ab)); props += ps.length; noRes += ps.filter((p) => p.res == null).length; thin += ps.filter((p) => p.n < 10).length; nG++;
+    { const no = ps.filter((p) => p.res == null); if (nG <= 6) console.log(`RESULT: ${k} ${e.a} at ${e.h}: ${ps.length} props, box ${e.p.length} players, no result ${no.length}: ${no.slice(0, 5).map((p) => `${p.p}/${p.m.slice(7)}/${p.res == null && here.has(norm(p.p)) ? 'in box ' + Object.keys(here.get(norm(p.p))).slice(0, 5) : 'not in box'}/n${p.n}`).join('; ')}`); }
     const c = cuts({ ev: { [`${k}:${e.id}`]: { k, h: e.h, a: e.a, t: e.t, aw } }, lines: [], props: ps }, { books: DEFAULT_BOOKS, name: (p) => SPORTS[p.k].markets[p.m]?.label || p.m, skip: isYes });
     add(all, c); add(half[d < '2026-12-04' ? 0 : 1], c); add((bySport[k] ??= {}), c);
   }
