@@ -5,8 +5,8 @@ import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS, PRIOR_FIRST } from './config.mjs';
 import { view, pickBest, pickLong, pickSteady, hitList, bigList, needles, pickLines, gradeLine, isStrong, gradePlay } from '../site/core.js';
 import { LIVE, price, toScore, gameState, sameGame, readSummary, nowOf, bestLive, bestRule, tallyLive } from '../site/live.js';
-import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList, bestList } from '../site/edge.js';
-import { oddsNeed, slowdown, etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, learn, norm, decimal, r3 } from './lib.mjs';
+import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList, bestList, score, hold } from '../site/edge.js';
+import { oddsNeed, slowdown, etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, absences, missingShare, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
 const BASE = process.env.PROPLINE_BASE || 'https://api.prop-line.com/v1';
@@ -157,7 +157,7 @@ async function refreshOdds(k, s) {
 const injuries = readJson(f('injuries.json'), {});
 const HAS_INJ = /^(football|basketball_(nba|wnba)|hockey|baseball)/;
 async function refreshInjuries(k) {
-  if (!HAS_INJ.test(k) || NOW - (state.inj[k] || 0) < 1.8 * H) return;
+  if (!HAS_INJ.test(k) || NOW - (state.inj[k] || 0) < (events(k).some((e) => { const t = Date.parse(e.t) - NOW; return t > 0 && t < 3 * H; }) && thrift() < 2 ? 0.3 : 1.8) * H) return; // news matters most close to the game
   const r = await api(`/sports/${k}/injuries`);
   injuries[k] = {};
   for (const p of r.players || []) {
@@ -198,6 +198,13 @@ function teamOut(k, e, team, ix) {
     const role = roleOf(k, e, m.id, nm), inj = injuries[k]?.[m.id];
     return { ...m, nm, out: (role?.[0] === 'inactive' && role[1]) || (isOut(inj?.[0]) && !(role && role[0] === 'starter')) };
   }).filter((m) => m.out));
+}
+
+/** Everyone out for an NBA team tonight, not only the stars. */
+const awayMemo = {};
+function awayFor(k, e, team, ix) {
+  if (k !== 'basketball_nba' || !team || Date.parse(e.t) < NOW) return null;
+  return (awayMemo[e.id + team] ??= absences(ix, team, e, events(k), (id, nm) => { const role = roleOf(k, e, id, nm), inj = injuries[k]?.[id] || injuries[k]?.[norm(nm) + '|' + norm(team)]; return (role?.[0] === 'inactive' && role[1]) || (isOut(inj?.[0]) && role?.[0] !== 'starter'); }) || { all: [], out: [] });
 }
 
 const statKeys = (s) => { const x = new Set(['minutes']); for (const m of Object.values(s.markets)) { m.stats.forEach((q) => x.add(q.replace('-', ''))); if (typeof m.need === 'string') x.add(m.need); } return x; };
@@ -354,13 +361,14 @@ function describe(row, k, e, ix) {
     const w = games.filter((g) => g.team === team && !x.ids.has(g.id)), y = games.filter((g) => g.team === team && x.ids.has(g.id));
     return [x.nm, w.filter((g) => g.v > row.line).length, w.filter((g) => g.v !== row.line).length, w.length ? r3(mean5(w.map((g) => g.v))) : null, y.length ? r3(mean5(y.map((g) => g.v))) : null];
   }) : [];
+  const ab = awayFor(k, e, team, ix), ms = ab?.all.length ? missingShare(ab, spec, ix.known) : null;
   const l10 = vals.slice(0, 10), mean = l10.reduce((a, b) => a + b, 0) / (l10.length || 1);
   // With a main teammate out, past games describe a different role, so only half the edge counts.
   const lean = tuneFor(k, row.mk, row.fe || row.alt) * (gone.length ? 0.5 : 1), q = m?.adj == null ? null : row.fair.p + lean * (m.adj - row.fair.p);
   return {
     i: `${k}:${e.id}:${row.pk}:${row.mk}${row.alt ? '~' + row.line : ''}`, ...(row.fe ? { fe: 1 } : {}), ...(row.alt ? { alt: 1 } : {}), ...(row.lv ? { lv: 1 } : {}), ...(row.np ? { np: 1 } : {}), k, e: `${k}:${e.id}`, p: row.player, pid: row.pid, tm: team, m: row.mk, l: row.line,
     f: r3(row.fair?.p), nb: row.fair?.n || 0, bk: row.bk, ol: row.others,
-    q: r3(q), q0: r3(m?.adj), ...(role ? { lu: role } : {}), ...(gone.length ? { to: gone } : {}), ...(mins.length >= 8 ? { mn: [r3(mean5(mins.slice(0, 5))), r3(mean5(mins))] } : {}), n: vals.length, sn: m ? [m.over, m.under, m.push] : null, st: streak(vals, row.line),
+    q: r3(q), q0: r3(m?.adj), ...(role ? { lu: role } : {}), ...(gone.length ? { to: gone } : {}), ...(ms != null ? { ms: r3(ms) } : {}), ...(mins.length >= 8 ? { mn: [r3(mean5(mins.slice(0, 5))), r3(mean5(mins))] } : {}), n: vals.length, sn: m ? [m.over, m.under, m.push] : null, st: streak(vals, row.line),
     sd: l10.length > 4 ? r3(Math.sqrt(l10.reduce((a, b) => a + (b - mean) ** 2, 0) / l10.length)) : null, av: l10.length ? r3(mean) : null,
     g: games.slice(0, 15).map((g) => [etDate(g.t).slice(5), g.opp, g.v, g.home == null ? null : g.home ? 1 : 0]),
     ...(k === 'basketball_nba' && !row.alt && !row.fe && vals.length > 15 ? { vs: vals.slice(0, 82) } : {}), // every result this season, so the Live tab can work out a hit rate at any line
@@ -381,9 +389,10 @@ function buildBoards(active) {
       const b = loadBoard(date), now = rows.map((r) => describe(r, k, e, ix)).filter((p) => !p.alt || p.sn?.[0]), ids = new Set(now.map((p) => p.i)), was = new Map(b.props.filter((p) => p.nt).map((p) => [p.i, p.nt])), before = new Map(b.props.filter((p) => p.e === key).map((p) => [p.i, p]));
       for (const p of now) if (!p.alt && !p.fe && !p.lv && !late[key]) { const sl = slowSince(k, p, before.get(p.i)); if (sl) p.sl = sl; }
       for (const p of now) if (was.has(p.i)) p.nt = was.get(p.i);
-      for (const p of now) { const o = before.get(p.i); if (o?.op1) p.op1 = o.op1; else if (!p.lv && !p.alt && !p.fe && !late[key]) { const bk = DEFAULT_BOOKS.find((x) => p.bk[x]?.[0] != null && p.bk[x]?.[1] != null); if (bk) p.op1 = [p.l, ...p.bk[bk], bk]; } } // where it opened, to show line movement
+      for (const p of now) { const o = before.get(p.i); if (o?.op1) p.op1 = o.op1; else if (!p.lv && !p.alt && !p.fe && !late[key]) { const bk = DEFAULT_BOOKS.find((x) => p.bk[x]?.[0] != null && p.bk[x]?.[1] != null); if (bk) p.op1 = [p.l, ...p.bk[bk], bk]; } if (o?.fo) p.fo = o.fo; else if (!p.lv && !p.alt && !p.fe && !late[key] && p.f != null && p.nb >= 4) p.fo = [p.l, p.f]; } // where it opened, to show line movement
       const old = b.props.filter((p) => !late[key] && p.e === key && !ids.has(p.i)).map((p) => ({ ...p, off: 1 })); // line taken down
       b.ev[key] = { k, h: e.h, a: e.a, t: e.t, hb: ix.abbr[e.h], ab: ix.abbr[e.a], ...(b.ev[key]?.f1 ? { f1: b.ev[key].f1, seen: b.ev[key].seen, fv: b.ev[key].fv } : {}), ...(late[key] ? { late: late[key], mix: 1 } : {}) };
+      { const aw = Object.fromEntries([e.h, e.a].map((t) => [t, (awayFor(k, e, t, ix)?.out || []).filter((x) => x.min >= 8).slice(0, 6).map((x) => [x.nm, Math.round(x.min)])]).filter(([, x]) => x.length)); if (Object.keys(aw).length) b.ev[key].aw = aw; }
       if (lagging[key]?.length) b.ev[key].lag = lagging[key]; b.props = b.props.filter((p) => p.e !== key).concat(now, old);
     }
     for (const [id, rows] of freshL[k] || []) {
@@ -533,11 +542,29 @@ function logStrong() {
 }
 /** The same for every bet scoring +3 or better, one per player and two per game. */
 function logBest() {
-  const b = boards[today]; b.bp ||= [];
-  for (const { v, net } of bestList(b, upcoming(b).filter((p) => NOW - Date.parse(p.at) < H), { books: DEFAULT_BOOKS, steps: sig.steps, skip: isYes })) {
-    const p = v.p; const same = b.bp.filter((x) => x.e === p.e); if (same.length >= 2 || same.some((x) => x.who === p.p)) continue;
-    b.bp.push({ i: p.i, e: p.e, who: p.p, s: v.side, l: p.l, price: v.best, bk: v.book, net });
+  const b = boards[today]; b.bp ||= []; let n = 0;
+  for (const { v, net, strong } of bestList(b, upcoming(b).filter((p) => NOW - Date.parse(p.at) < H), { books: DEFAULT_BOOKS, steps: sig.steps, skip: isYes })) {
+    const p = v.p; const top = n++ < 8 || strong, had = b.bp.find((x) => x.e === p.e && x.who === p.p), same = b.bp.filter((x) => x.e === p.e && !x.out); if (had) { if (top) had.top = 1; continue; } if (same.length >= 2) continue;
+    b.bp.push({ i: p.i, e: p.e, who: p.p, s: v.side, l: p.l, price: v.best, bk: v.book, net, ...(top ? { top: 1 } : {}) });
   }
+}
+/** Take back any play the site showed today once news or the market turns against it, and say why. */
+function pullPlays() {
+  const b = boards[today], card = state.cards?.[today] || [];
+  for (const c of card) if (!(b.bp || []).some((x) => x.i === c.i && x.s === c.s)) { const p = b.props.find((x) => x.i === c.i); if (p) (b.cp ||= []).some((x) => x.i === c.i) || b.cp.push({ i: c.i, e: p.e, who: p.p, s: c.s, l: c.l, price: c.price, top: 1, card: 1 }); }
+  for (const x of [...(b.bp || []), ...(b.cp || [])]) {
+    const e = b.ev[x.e], p = b.props.find((y) => y.i === x.i); if (x.out || !p || p.off || !e || e.st || Date.parse(e.t) <= NOW) continue;
+    const v = view(p, { books: DEFAULT_BOOKS, side: x.s }), h = hold(b, v, x), s = h ? null : score(b, v, sig.steps);
+    const why = h || (!x.card && s && s.net <= 0 ? ['Case fell apart', `Now ${s.good} for it and ${s.bad} against.`] : null); if (why) x.out = [...why, iso(NOW)];
+  }
+}
+/** Tell his phone when a play from the top of the list is pulled. One message for the lot, four a day at most, 9am to midnight. */
+async function sendPulls() {
+  const b = boards[today], al = (state.alerts ||= {}); if (!TOPIC || etClock < 9) return;
+  const xs = [...(b.bp || []), ...(b.cp || [])].filter((x) => x.out && x.top && !x.told && Date.parse(b.ev[x.e]?.t) > NOW); if (!xs.length) return;
+  if (al.pd !== today) { al.pd = today; al.pn = 0; } if (al.pn >= 4) return;
+  const text = xs.slice(0, 6).map((x) => { const p = b.props.find((y) => y.i === x.i), m = SPORTS[p.k].markets[p.m]; return `${x.who}, ${m.thr === x.l + 0.5 ? (x.s ? 'no ' : '') + m.label : `${x.s ? 'under' : 'over'} ${x.l} ${m.label}`}\n${x.out[0]}. ${x.out[1]}`; }).concat(xs.length > 6 ? [`And ${xs.length - 6} more on the site.`] : []).join('\n\n');
+  if (await post(xs.length === 1 ? 'Pick pulled' : `${xs.length} picks pulled`, text)) { al.pn++; for (const x of xs) x.told = 1; console.log(`Pulled picks sent: ${xs.length}`); } else notes.push('A pulled pick message did not go through.');
 }
 function gradeStrong(b, list = b.sp) {
   const o = [0, 0, 0, 0]; for (const x of list || []) { const res = b.props.find((p) => p.i === x.i)?.res; if (typeof res !== 'number' || res === x.l) continue; const w = res > x.l === !x.s; o[0]++; o[1] += w ? 1 : 0; o[2] += 1 / decimal(x.price); o[3] += w ? decimal(x.price) - 1 : -1; } return o;
@@ -641,8 +668,9 @@ function gradeDay(b) {
  * weekends from 11am ET, weekdays from 4:30pm.
  */
 const TOPIC = (process.env.NTFY_TOPIC || '').trim();
+async function post(title, message) { try { const r = await fetch(process.env.NTFY_BASE || 'https://ntfy.sh', { method: 'POST', body: JSON.stringify({ topic: TOPIC, title, message, click: SITE }), signal: AbortSignal.timeout(15000) }); return r.ok; } catch { return false; } }
 function cardPicks(b) {
-  const live = b.props.filter((p) => !p.off && !p.lv && !p.to && Date.parse(b.ev[p.e]?.t) - NOW > 10 * 6e4 && NOW - Date.parse(p.at) < 3.5 * H).map((p) => view(p, { books: DEFAULT_BOOKS }));
+  const live = b.props.filter((p) => !p.off && !p.lv && !p.to && Date.parse(b.ev[p.e]?.t) - NOW > 10 * 6e4 && NOW - Date.parse(p.at) < 3.5 * H).map((p) => view(p, { books: DEFAULT_BOOKS })).filter((v) => !hold(b, v));
   const best = pickBest(live, {}).filter(isStrong).sort((x, y) => y.ev - x.ev).slice(0, 3);
   for (const v of pickSteady(live)) if (best.length < 3 && !best.some((x) => x.p.p === v.p.p)) best.push(v); // fill up with steady bets
   return { best, needle: (b.nd || needles(upcoming(b), { books: DEFAULT_BOOKS, skip: isYes }).map(({ v }) => ({ i: v.p.i, s: v.side, l: v.p.l, price: v.best, bk: v.book }))).find((x) => Date.parse(b.ev[b.props.find((p) => p.i === x.i)?.e]?.t) > NOW) };
@@ -660,12 +688,9 @@ function gradeCard(d) {
 const cardDone = (d) => { const b = boards[d] || readJson(f('boards', d + '.json'), { props: [] }); return state.cards[d].every((c) => b.props.find((p) => p.i === c.i)?.res != null); };
 async function sendAlerts() {
   if (!TOPIC) return;
-  const post = async (title, message) => {
-    try { const r = await fetch(process.env.NTFY_BASE || 'https://ntfy.sh', { method: 'POST', body: JSON.stringify({ topic: TOPIC, title, message, click: SITE }), signal: AbortSignal.timeout(15000) }); return r.ok; } catch { return false; }
-  };
   const al = (state.alerts ||= {}); state.cards ||= {};
   if (!al.hello) { if (await post('Slate alerts are on', 'You will get one message a day with the best picks. Quiet days stay quiet.')) al.hello = 1; else { notes.push('Phone alerts are not going through. Check the NTFY_TOPIC secret.'); return; } }
-  if (al.msg === today) return; // one a day, always
+  if (al.msg === today) return; // one card a day, always
   const next = addDays(today, 1), football = (d) => active0.some((k) => k.startsWith('football') && events(k).some((e) => !e.dup && etDate(e.t) === d)), dow = new Date(today + 'T12:00:00Z').getUTCDay();
   let slate;
   if (etClock >= 21 && etClock < 23.5) { if (!state.cards[next]) slate = next; }
@@ -715,17 +740,18 @@ async function main() {
   logPlays(dates);
   await attempt('Live record', () => logLive(dates));
   lockNeedles();
-  logStrong(); logBest();
+  logStrong(); pullPlays(); logBest();
   for (const d of dates) {
     const b = boards[d];
     if (!b.props.length && !b.lines?.length) continue;
     save(f('boards', d + '.json'), b);
-    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); report[d].hits = gradeHits(b); report[d].strong = gradeStrong(b); report[d].best3 = gradeStrong(b, b.bp); report[d].longs = gradeLong(b); report[d].live = tallyLive(b.lc || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
+    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); report[d].hits = gradeHits(b); report[d].strong = gradeStrong(b); report[d].best3 = gradeStrong(b, b.bp); report[d].pulled = gradeStrong(b, (b.bp || []).filter((x) => x.out)); report[d].longs = gradeLong(b); report[d].live = tallyLive(b.lc || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
   }
   save(f('report.json'), report);
   Object.assign(sig, judge(report)); save(f('signals.json'), sig);
   { const med = (a) => Math.round(a.sort((x, y) => x - y)[a.length >> 1]), pk = [...dates].flatMap((d) => boards[d].pk || []); console.log(`Quote age, minutes: ${Object.entries(ages).map(([b, a]) => b + ' ' + med(a)).join(', ')}`); console.log(`Top plays logged: ${pk.length}, ${JSON.stringify(pk.reduce((o, x) => ((o[x.kind] = (o[x.kind] || 0) + 1), o), {}))}. Lagging: ${Object.values(lagging).flat().length}. Moves seen: ${JSON.stringify(sig.speed)}`); }
   save(f('tune.json'), learn(report));
+  await sendPulls(); if (boards[today]?.bp) save(f('boards', today + '.json'), boards[today]);
   save(f('lineups.json'), lineups);
   await sendAlerts();
   for (const k of touched) save(f('db', k + '.json.gz'), loadDb(k));

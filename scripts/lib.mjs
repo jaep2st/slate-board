@@ -364,6 +364,24 @@ export function toMinutes(games) {
 
 const LOAD = { basketball: (s) => (s.points || 0) + 1.5 * (s.assists || 0) + (s.rebounds || 0), football: (s) => (s.rushing_yards || 0) + (s.receiving_yards || 0) + 0.5 * (s.passing_yards || 0), hockey: (s) => (s.shots_on_goal || 0) + 2 * (s.points_nhl || 0) };
 /** A team's main contributors who played lately: the ones whose absence changes everyone else's role. */
+/**
+ * Everyone missing tonight who played in the team's last ten games, with what they gave per game. A player hurt for weeks
+ * has mostly dropped out of those ten games already, so only fresh absences count for much.
+ */
+export function absences(ix, team, e, events, isAway) {
+  const last = events.filter((x) => x.p && !x.dup && x.t < e.t && (x.h === team || x.a === team)).sort((a, b) => (a.t < b.t ? 1 : -1)).slice(0, 10), ids = new Set(last.map((x) => x.id)), all = [];
+  if (last.length < 5) return null;
+  for (const [id, log] of ix.logs) { if (id.startsWith('n:')) continue; const g = log.filter((x) => x.team === team && ids.has(x.id)).map((x) => x.s); if (g.length) all.push({ id, g, min: g.reduce((a, s) => a + (s.minutes || 0), 0) / last.length }); }
+  const name = (id) => { for (const x of last) { const r = x.p.find((y) => y[0] === id); if (r) return r[1]; } return ''; };
+  for (const x of all) { x.nm = name(x.id); x.out = !!isAway(x.id, x.nm); }
+  return { all, out: all.filter((x) => x.out).sort((a, b) => b.min - a.min) };
+}
+/** Share of the team's recent production of a stat that is missing tonight, 0 to 1. */
+export function missingShare(ab, spec, known) {
+  if (!ab) return null; const use = (s) => (spec.count || spec.play || spec.need ? s.minutes || 0 : statValue(spec, s, known) || 0), sum = (xs) => xs.reduce((a, x) => a + x.g.reduce((b, s) => b + use(s), 0), 0), t = sum(ab.all);
+  return t ? sum(ab.out) / t : null;
+}
+
 export function mainPlayers(ix, k, team, events) {
   const load = LOAD[k.split('_')[0]];
   if (!load) return [];

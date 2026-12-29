@@ -165,15 +165,16 @@ export function intel(b, v, steps) {
   if (n10 >= 5) add(r10 >= 0.7 ? 1 : r10 <= 0.4 ? -1 : 0, 'Recent form', `Hit in ${w10} of the last ${n10}.`);
   if (v.season[1] >= 8) add(rs >= 0.6 ? 1 : rs < 0.45 ? -1 : 0, 'Season', `Hit in ${v.season[0]} of ${v.season[1]}, ${Math.round(rs * 100)}%.${v.season[1] < 15 ? ' That is a small sample.' : ''}`);
   else add(0, 'Small sample', `Only ${v.season[1]} game${v.season[1] === 1 ? '' : 's'} to go on.`);
-  if (p.av != null && !yes && p.l >= 1.5) { const gap = p.av / p.l - 1; add(Math.abs(gap) < 0.08 ? 0 : gap > 0 === over ? 1 : -1, 'Average', `${num(p.av)} over the last 10. The line is ${p.l}.`); }
+  if (p.av != null && !yes && p.l >= 1.5) { const gap = p.av / p.l - 1; const odd = p.l >= 4 && Math.abs(gap) >= 0.3 && gap > 0 === over; add(odd || Math.abs(gap) < 0.08 ? 0 : gap > 0 === over ? 1 : -1, 'Average', `${num(p.av)} over the last 10. The line is ${p.l}.${odd ? ' That is a big gap, so the books may expect a different role. Check the news.' : ''}`); }
   const at = p.hm == null ? null : p.hm ? p.sp?.h : p.sp?.a; if (at?.[1] >= 5 && rs != null) { const h = side ? at[1] - at[0] : at[0], d = h / at[1] - rs; add(d >= 0.1 ? 1 : d <= -0.1 ? -1 : 0, p.hm ? 'At home' : 'On the road', `Hit in ${h} of ${at[1]} ${p.hm ? 'home' : 'road'} games.`); }
   if (p.op?.avg) { const d = p.op.v / p.op.avg - 1, few = p.op.r <= p.op.of / 2; add(Math.abs(d) < 0.05 ? 0 : d > 0 === over ? 1 : -1, 'Matchup', `Opponent allows ${num(p.op.v)} a game, the ${nth(few ? p.op.r : p.op.of + 1 - p.op.r)} ${few ? 'fewest' : 'most'}. Average is ${num(p.op.avg)}.`); }
   const opp = p.tm === e.h ? e.a : e.h, vs = p.g.filter((g) => g[1] === opp); if (vs.length) add(0, 'Against this team', `${vs.filter((g) => (side ? g[2] < p.l : g[2] > p.l)).length} of ${vs.length} this season (${vs.map((g) => g[2]).join(', ')}).`);
   if (p.mn?.[1]) { const m = p.mn[0] / p.mn[1]; if (m >= 1.1 || m <= 0.9) add(m > 1 ? 0 : over ? -1 : 1, m > 1 ? 'Playing more' : 'Playing less', `${Math.round(p.mn[0])} minutes lately, ${Math.round(p.mn[1])} for the season.`); }
   if (p.lu && p.res == null) { if (p.lu[0] === 'inactive') add(-1, 'Not playing', 'Listed as inactive.'); else if (p.lu[0] === 'bench' && p.k.startsWith('basketball')) add(over ? -1 : 0, 'Off the bench', 'Not in the starting lineup.'); else if (p.lu[0] === 'starter') add(p.lu[1] ? 1 : 0, p.lu[1] ? 'Starting' : 'Expected to start', p.lu[1] ? 'Confirmed in the lineup.' : 'Not confirmed yet.'); }
   for (const x of p.to || []) { const h = side ? x[2] - x[1] : x[1]; add(x[2] >= 4 ? (h / x[2] >= 0.6 ? 1 : h / x[2] <= 0.4 ? -1 : 0) : 0, `${x[0]} is out`, x[2] ? `Hit in ${h} of ${x[2]} without him, averaging ${num(x[3])}.` : 'No games without him to compare.'); }
+  if (p.ms >= 0.12) add(p.ms >= 0.24 ? (over ? 1 : -1) : 0, p.ms >= 0.24 ? 'Short-handed team' : 'Teammates out', `${outNames(e, p.tm)} out, ${Math.round(p.ms * 100)}% of the team's usual share of this stat.${p.ms >= 0.24 ? ' Players left usually do more.' : ''}`);
   if (p.res == null) add(p.inj ? -1 : 0, 'Injuries', p.inj ? `Listed as ${p.inj.filter(Boolean).join(', ')}. Check his status first.` : TRACKED.includes(p.k) ? 'Not on the injury report.' : "Not tracked for this league, so check the news.");
-  if (v.priceEv != null && !p.fe) add(v.priceEv >= 0 ? 1 : v.priceEv <= -0.04 ? -1 : 0, 'Price', v.priceEv >= 0 ? `As good as or better than fair, going by ${p.nb} books.` : `Costs ${(-v.priceEv * 100).toFixed(1)}% more than fair, going by ${p.nb} books.`);
+  if (v.priceEv != null && !p.fe) add(v.priceEv > 0.07 ? 0 : v.priceEv >= 0 ? 1 : v.priceEv <= -0.04 ? -1 : 0, 'Price', v.priceEv > 0.07 ? `${(v.priceEv * 100).toFixed(0)}% better than fair at one book. Either it is slow, or it knows something first. Check another book before betting.` : v.priceEv >= 0 ? `As good as or better than fair, going by ${p.nb} books.` : `Costs ${(-v.priceEv * 100).toFixed(1)}% more than fair, going by ${p.nb} books.`);
   if (v.best != null && !p.fe) { const m = market(quotes(p), p.k, p.m, p.l, v.book, steps); if (m?.sharp != null) { const s = (side ? 1 - m.sharp : m.sharp) * dec(v.best) - 1; add(s >= 0 ? 1 : s <= -0.05 ? -1 : 0, 'Sharp books', s >= 0 ? 'Your price beats what they think it is worth.' : s <= -0.05 ? 'They think this price is too low.' : 'Roughly in line with your price.'); } }
   if (p.op1) { const [l, o, u] = p.op1, now = p.bk[p.op1[3]] || [], was = side ? u : o, is = now[side]; const n = l !== p.l ? (p.l > l === over ? 1 : -1) : was != null && is != null && Math.abs(1 / dec(is) - 1 / dec(was)) >= 0.025 ? (dec(is) < dec(was) ? 1 : -1) : 0;
     if (n) add(n, 'Line movement', `${l !== p.l ? `First seen at ${l}, now ${p.l}.` : `First seen at ${was > 0 ? '+' : ''}${was}, now ${is > 0 ? '+' : ''}${is}.`} The market has moved ${n > 0 ? 'toward' : 'away from'} this bet.`); }
@@ -185,13 +186,32 @@ export function intel(b, v, steps) {
   if (/hockey|soccer|baseball/.test(p.k) && tot) add(0, 'Game total', `${tot.l} expected between both teams.`);
   if (p.g[0]?.[0] && day) { let last = Date.parse(`${day.slice(0, 4)}-${p.g[0][0]}T12:00:00Z`); const dd = Date.parse(day + 'T12:00:00Z'); if (last > dd) last -= 365 * 864e5; const gap = Math.round((dd - last) / 864e5);
     if (gap === 1 && /basketball|hockey/.test(p.k)) add(over ? -1 : 0, 'Back to back', 'He also played yesterday.'); else if (gap >= (p.k.startsWith('football') ? 20 : 10)) add(-1, 'Long layoff', `His last game was ${gap} days ago.`); }
+  if (hold(b, v)?.[0] === 'Bigger role tonight') for (const x of out) if (/^(Recent form|Season|Average|At home|On the road)$| is out$/.test(x[1]) && x[0] > 0) { x[0] = 0; if (x[1] === 'Recent form') x[2] += ' That was in a smaller role.'; }
   return out.sort((x, y) => y[0] ** 2 - x[0] ** 2 || y[0] - x[0]);
 }
+/**
+ * News that makes a bet's past results misleading. Returns [title, text] when the bet should be held back, or null.
+ * had = a play shown earlier, { l } being the line it was shown at.
+ */
+export function hold(b, v, had) {
+  const { p, side } = v, e = b.ev[p.e] || {}, over = !side; if (p.res != null) return null;
+  if (p.inj) return ['Injury news', `${p.p} is listed as ${p.inj.filter(Boolean).join(', ')}.`];
+  if (p.lu?.[0] === 'inactive') return ['Not playing', `${p.p} is listed as inactive.`];
+  if (p.lu?.[0] === 'bench' && over && p.k.startsWith('basketball')) return ['Not starting', `${p.p} is coming off the bench.`];
+  if (side && p.ms >= 0.32) return ['Bigger role tonight', `${outNames(e, p.tm)} ${(e.aw?.[p.tm]?.length || 2) > 1 ? 'are' : 'is'} out. That is ${Math.round(p.ms * 100)}% of what his team usually does in this stat, so he should see more of it.`];
+  // a backup stepping in as a starter: his past games came in a smaller role
+  const gone = (e.aw?.[p.tm] || []).reduce((t, x) => t + x[1], 0); if (side && p.k === 'basketball_nba' && p.lu?.[0] === 'starter' && p.mn?.[1] < 22 && gone >= 36) return ['Bigger role tonight', `He usually plays ${Math.round(p.mn[1])} minutes, but is ${p.lu[1] ? 'starting' : 'expected to start'} with ${outNames(e, p.tm)} out. His past games may not mean much.`];
+  const was = had?.l != null && had.l !== p.l ? had.l : p.fo?.[0];
+  if (was != null && was !== p.l && p.l > was === !!side && Math.abs(p.l / was - 1) >= 0.08) return ['Line moved against it', `It was ${was} and is now ${p.l}. The books moved away from this bet.`];
+  if (p.fo && p.fo[0] === p.l && p.f != null) { const d = (p.f - p.fo[1]) * (side ? -1 : 1); if (d <= -0.05) return ['Odds moved against it', `Across all books its chance went from ${Math.round((side ? 1 - p.fo[1] : p.fo[1]) * 100)}% to ${Math.round((side ? 1 - p.f : p.f) * 100)}%.`]; }
+  return null;
+}
+const outNames = (e, t) => { const n = (e.aw?.[t] || []).map((x) => x[0]); return n.length > 4 ? `${n.slice(0, 4).join(', ')} and ${n.length - 4} more` : n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n.at(-1)}` : n[0] || 'Several teammates'; };
 export const tally = (xs) => [xs.filter((x) => x[0] > 0).length, xs.filter((x) => x[0] < 0).length];
 
 /** Things for a bet minus things against it. Null for anything the score was not tested on: long odds, thin history, few books, hurt or benched. */
 export function score(b, v, steps) {
-  const p = v.p; if (p.off || p.lv || p.fe || p.alt || p.inj || !p.tm || v.best == null || dec(v.best) < 1.5 || dec(v.best) > 2.5 || p.n < 10 || p.f == null || p.nb < 4 || ['bench', 'inactive'].includes(p.lu?.[0])) return null;
+  const p = v.p; if (p.off || p.lv || p.fe || p.alt || p.inj || !p.tm || v.best == null || dec(v.best) < 1.5 || dec(v.best) > 2.5 || p.n < 10 || p.f == null || p.nb < 4 || ['bench', 'inactive'].includes(p.lu?.[0]) || hold(b, v)) return null;
   const [good, bad] = tally(intel(b, v, steps)); return { good, bad, net: good - bad };
 }
 /** Every bet scoring +3 or better, one per player and two per game, so one game can't sink the list: strong plays first, then the highest score. */
@@ -205,7 +225,7 @@ export function bestList(b, props, { books, steps, skip = () => false } = {}) {
  */
 export function strongPlay(b, v, steps) {
   const p = v.p; if (p.off || p.lv || p.fe || p.alt || p.inj || !p.tm || v.best == null || dec(v.best) < 1.5 || dec(v.best) > 2.5 || p.n < 10 || p.f == null || p.nb < 4 || ['bench', 'inactive'].includes(p.lu?.[0])) return null;
-  const [w, n] = v.l10, [sw, sn] = v.season; if (!n || w / n < 0.7 || !sn || sw / sn < 0.6 || v.priceEv < -0.05) return null;
+  const [w, n] = v.l10, [sw, sn] = v.season; if (!n || w / n < 0.7 || !sn || sw / sn < 0.6 || v.priceEv < -0.05 || hold(b, v)) return null;
   const facts = intel(b, v, steps), [good, bad] = tally(facts); return good - bad >= 5 ? { good, bad, net: good - bad } : null;
 }
 /** Every strong play on a set of props, best first, one per game. */

@@ -207,3 +207,18 @@ test('best list: score needs +3, one per player, two per game, nothing hurt', ()
   const two = run([mk('A', 'player_rush_attempts'), mk('A', 'player_rush_yds')]); assert.equal(two.length, 1); assert.ok(two[0].net >= 3 && two[0].v.side === 0);
   assert.equal(run(['A', 'B', 'C'].map((w) => mk(w, 'player_rush_attempts'))).length, 2); assert.equal(run([mk('A', 'player_rush_attempts', { inj: ['Out'] })]).length, 0);
 });
+
+test('news holds: missing teammates, moved lines and injuries take a bet off the list', () => {
+  const g = Array.from({ length: 12 }, (_, i) => ['12-0' + (9 - Math.min(i, 8)), 'X', i < 2 ? 13 : 5, i % 2]), P = (x = {}) => soft({ k: 'basketball_nba', i: 'basketball_nba:1:big:player_rebounds', p: 'Big', m: 'player_rebounds', tm: 'T', hm: true, l: 9.5, g, sn: [2, 10, 0], n: 12, av: 7, nb: 6, bk: { draftkings: [-105, -115], pinnacle: [-105, -115], fanduel: [-105, -115] }, inj: null, ...x });
+  const b = { ev: { g: { k: 'basketball_nba', h: 'T', a: 'U', t: '2026-12-15T18:00:00Z', aw: { T: [['A Center', 24], ['B Center', 20]] } } }, lines: [] }, H = (x, side = 1, had) => Ed.hold(b, view(P(x), { books: ['draftkings'], side }), had);
+  assert.equal(H(), null); assert.equal(H({ ms: 0.4 })[0], 'Bigger role tonight'); assert.ok(H({ ms: 0.4 })[1].includes('A Center and B Center are out')); assert.equal(H({ ms: 0.4 }, 0), null); assert.equal(H({ ms: 0.1 }), null);
+  assert.equal(H({ inj: ['Questionable', 'Knee'] })[0], 'Injury news'); assert.equal(H({ fo: [9.5, 0.4], f: 0.47 })[0], 'Odds moved against it'); assert.equal(H({ fo: [9.5, 0.4], f: 0.35 }), null);
+  assert.equal(H({}, 1, { l: 8.5 })[0], 'Line moved against it'); assert.equal(H({}, 0, { l: 8.5 }), null);
+  assert.equal(H({ lu: ['starter', 0], mn: [17, 17] })[0], 'Bigger role tonight'); assert.equal(H({ lu: ['starter', 0], mn: [31, 30] }), null); assert.equal(H({ lu: ['starter', 0], mn: [17, 17] }, 0), null);
+  const v = view(P({ ms: 0.4 }), { books: ['draftkings'], side: 1 }); assert.equal(Ed.score(b, v), null); assert.equal(Ed.strongPlay(b, v), null);
+});
+test('missing share counts recent production of everyone who is out', () => {
+  const ev = Array.from({ length: 6 }, (_, i) => ({ id: 'g' + i, t: `2026-12-0${i + 1}T00:00:00Z`, h: 'T', a: 'U', p: [['1', 'A One', 'T', { minutes: 30, rebounds: 6 }], ['2', 'B Two', 'T', { minutes: 10, rebounds: 2 }]] }));
+  const logs = new Map(['1', '2'].map((id, j) => [id, ev.map((e) => ({ id: e.id, team: 'T', s: e.p[j][3] }))])), ab = L.absences({ logs }, 'T', { t: '2026-12-10T00:00:00Z' }, ev, (id) => id === '1');
+  near(L.missingShare(ab, { stats: ['rebounds'] }, new Set(['rebounds'])), 0.75); assert.equal(ab.out[0].nm, 'A One'); near(ab.out[0].min, 30);
+});
