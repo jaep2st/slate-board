@@ -15,9 +15,19 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      - run: |
+          git clone -q --depth 1 -b gh-pages "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" pub
+          git clone -q --depth 1 -b past "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" past || { mkdir past && git -C past init -q -b past; }
+        env: { GH_TOKEN: '${{ github.token }}' }
       - run: node scripts/pastodds.mjs
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           MODE: ${{ inputs.mode }}
           CAP: ${{ inputs.cap }}
           GH_TOKEN: ${{ github.token }}
+      - if: always() && inputs.mode != 'check'
+        run: |
+          cd past; [ -f odds.bin ] || exit 0
+          git add odds.bin; git -c user.name=slate -c user.email=actions@users.noreply.github.com commit -qm "Past odds, encrypted" || exit 0
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" HEAD:past
+        env: { GH_TOKEN: '${{ github.token }}' }
