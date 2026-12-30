@@ -21,7 +21,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { SPORTS, DEFAULT_BOOKS } from './config.mjs';
 import { buildIndex, findLog, statValue, readEvent, absences, missingShare, norm, etDate, r3, hitModel, toMinutes } from './lib.mjs';
-import { cuts, RACE, topPlays, closing, boostPlays, grade } from '../site/edge.js';
+import { cuts, RACE, topPlays, closing, boostPlays, grade, quotes, market, lineGap, score } from '../site/edge.js';
 import { view, dec } from '../site/core.js';
 
 const PUB = process.env.PUB || 'pub', STORE = process.env.STORE || 'past/odds.bin', secret = () => crypto.createHash('sha256').update('slate-past:' + KEY).digest();
@@ -66,6 +66,18 @@ function follow(early, late) {
 /** The site's own Best prices list, replayed on saved odds. Costs nothing. */
 const LISTS = MODE === 'lists', sigs = () => (sigs.x ??= { steps: JSON.parse(fs.readFileSync(`${PUB}/data/signals.json`)).steps });
 const k0 = (k) => k.split('_')[1];
+/** Player props where one of his books has an easier number than most, alone and paired with strong stats. Groups were fixed before looking. */
+function gaps(when, ps, close, ev, id, half) {
+  const t = Date.parse(ev.t), C = { ev: { [id]: ev }, props: close.map((p) => ({ ...p, at: new Date(t - 12e5).toISOString() })) }, B = { ev: { [id]: ev }, lines: [], props: ps }, st = sigs().steps;
+  for (const p of ps) { if (typeof p.res !== 'number' || p.nb + (p.ol?.length || 0) < 5) continue; const q = quotes(p);
+    for (const s of [0, 1]) { let best = null, same = null;
+      for (const [bk, l, o, u] of q) { const a = s ? u : o; if (!DEFAULT_BOOKS.includes(bk) || a == null) continue; const d = dec(a); if (d < 1.5 || d > 2.5) continue; const r = market(q, p.k, p.m, l, bk, st); if (!r || r.n < 4) continue;
+        const e = (s ? 1 - r.p : r.p) * d - 1, g = lineGap({ m: p.m, s, l, main: p.l }), x = { bk, l, s, d, a, e, g }; if (e > 0.15) continue; if (g > 0) { if (!best || e > best.e) best = x; } else if (g === 0 && (!same || e > same.e)) same = x; }
+      const v = view(p, { books: DEFAULT_BOOKS, side: s }), sc = p.n >= 10 ? score(B, { ...v, p: { ...p, res: null } }, st)?.net : null, hot = v.l10?.[1] >= 8 && v.l10[0] / v.l10[1] >= 0.7;
+      const note = (n, x) => { if (p.res === x.l) return; const c = when === 'early' ? closing(C, { id: p.i, e: id, k: p.k, m: p.m, l: x.l, s: x.s, bk: x.bk, price: x.a }, st) : null, w = p.res > x.l === !x.s; for (const z of [`GAP ${when} ${n}`, `GAP both ${n}`, `GAP both ${n}, half ${half + 1}`, `GAP both ${n}, ${k0(p.k)}`]) put(z, c, w, x.d); };
+      for (const [nm, x] of [['1 better line', best], ['2 same line', same]]) { if (!x) continue; note(nm, x); note(nm + (x.e >= 0.02 ? ' a) 2%+ better than fair' : x.e >= 0 ? ' b) 0-2% better' : x.e > -0.03 ? ' c) up to 3% over' : ' d) 3%+ over'), x);
+        if (sc >= 3) { note(nm + ' + score 3+', x); if (x.e >= 0) note(nm + ' + score 3+ + good price', x); } if (hot) { note(nm + ' + hot 70%', x); if (x.e >= 0) note(nm + ' + hot 70% + good price', x); } } } }
+}
 function replay(when, ps, close, ev, id, half) {
   const t = Date.parse(ev.t), mins = when === 'early' ? HOURS * 60 : 20, now = t - mins * 6e4, at = new Date(now).toISOString(), P = ps.map((p) => ({ ...p, at })), run = (props) => topPlays({ ev: { [id]: ev }, lines: [], props }, { books: DEFAULT_BOOKS, sig: sigs(), now, shadow: true });
   const C = { ev: { [id]: ev }, props: close.map((p) => ({ ...p, at: new Date(t - 12e5).toISOString() })) };
@@ -118,7 +130,7 @@ async function test() {
     if (k === 'basketball_nba') for (const t of [e.h, e.a]) { ab[t] = absences(ix, t, e, db[k], (id) => !in1.has(id)); const o = (ab[t]?.out || []).filter((x) => x.min >= 8).slice(0, 6).map((x) => [x.nm, Math.round(x.min)]); if (o.length) aw[t] = o; }
     const read = (raw, mins) => readEvent({ home_team: e.h, away_team: e.a, bookmakers: raw }, SPORTS[k], Date.parse(e.t) - mins * 6e4).filter((r) => !r.alt).map((r) => facts({ ...r, pid: who(r.player) }, k, e, ix, here, ab)), ps = read(raw, EARLY ? HOURS * 60 : 20);
     if (EARLY) follow(ps, read(past.odds[`${k}:${e.id}`], 20)); props += ps.length; noRes += ps.filter((p) => p.res == null).length; thin += ps.filter((p) => p.n < 10).length; nG++;
-    if (LISTS) { const ev = { k, h: e.h, a: e.a, t: e.t }, id = `${k}:${e.id}`; replay('late', ps, ps, ev, id, d < '2026-12-04' ? 0 : 1); boosts('late', d, ev, id, ps, k); if (past.early?.[id]?.length) boosts('early', d, ev, id, read(past.early[id], HOURS * 60), k); if (past.early?.[id]?.length) replay('early', read(past.early[id], HOURS * 60), ps, ev, id, d < '2026-12-04' ? 0 : 1); continue; }
+    if (LISTS) { const ev = { k, h: e.h, a: e.a, t: e.t }, id = `${k}:${e.id}`; replay('late', ps, ps, ev, id, d < '2026-12-04' ? 0 : 1); boosts('late', d, ev, id, ps, k); gaps('late', ps, ps, ev, id, d < '2026-12-04' ? 0 : 1); if (past.early?.[id]?.length) gaps('early', read(past.early[id], HOURS * 60), ps, ev, id, d < '2026-12-04' ? 0 : 1); if (past.early?.[id]?.length) boosts('early', d, ev, id, read(past.early[id], HOURS * 60), k); if (past.early?.[id]?.length) replay('early', read(past.early[id], HOURS * 60), ps, ev, id, d < '2026-12-04' ? 0 : 1); continue; }
     { const no = ps.filter((p) => p.res == null); if (nG <= 6) console.log(`RESULT: ${k} ${e.a} at ${e.h}: ${ps.length} props, box ${e.p.length} players, no result ${no.length}: ${no.slice(0, 5).map((p) => `${p.p}/${p.m.slice(7)}/${p.res == null && here.has(norm(p.p)) ? 'in box ' + Object.keys(here.get(norm(p.p))).slice(0, 5) : 'not in box'}/n${p.n}`).join('; ')}`); }
     const c = cuts({ ev: { [`${k}:${e.id}`]: { k, h: e.h, a: e.a, t: e.t, aw } }, lines: [], props: ps }, { books: DEFAULT_BOOKS, name: (p) => SPORTS[p.k].markets[p.m]?.label || p.m, skip: isYes });
     add(all, c); add(half[d < '2026-12-04' ? 0 : 1], c); add((bySport[k] ??= {}), c);
