@@ -242,3 +242,9 @@ test('exchange prices with nobody behind them are dropped', () => {
   const ev = { bookmakers: [mk('draftkings', [o('Cal Wil', 'Over', -117), o('Cal Wil', 'Under', -112)]), mk('prophetx', [o('Cal Wil', 'Over', -158), o('Cal Wil', 'Under', -420)]), mk('novig', [o('Cal Wil', 'Over', -110), o('Cal Wil', 'Under', -105)])] };
   const r = L.readEvent(ev, SPORTS.basketball_nba, Date.now())[0]; assert.deepEqual(Object.keys(r.bk).sort(), ['draftkings', 'novig']); assert.equal(r.fair.n, 2);
 });
+test('grades follow the price, and an A without a boost must be earned', () => {
+  const g = (ev, a, o) => Ed.grade(ev, a, o)?.[0];
+  assert.deepEqual([0.03, 0, -0.01, -0.02, -0.05].map((x) => g(x, 2)), ['B', 'B', 'C', 'D', 'F']);
+  assert.equal(g(0.03, 2, { list: true }), 'B'); assert.equal(g(0.03, 2, { list: true, proven: true }), 'A'); assert.equal(g(0.03, 5), 'F'); assert.equal(g(0.09, 2), '?'); assert.equal(g(0.09, 2, { list: true }), 'B');
+  assert.equal(g(0.03, 2, { news: 'Injury news' }), 'F'); assert.equal(g(0.03, 2, { books: 3 }), undefined); assert.deepEqual([0.16, 0.06, 0.01, -0.01].map((ev) => Ed.boostGrade({ ev, legs: [{ p: {}, k: 'hockey_nhl' }] })[0]), ['A+', 'A', 'B', 'D']); assert.equal(Ed.boostGrade({ ev: 0.16, legs: [{ k: 'basketball_ncaab' }] })[0], 'A');
+});

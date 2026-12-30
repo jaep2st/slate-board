@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS, PRIOR_FIRST } from './config.mjs';
-import { view, pickBest, pickLong, pickSteady, hitList, bigList, needles, pickLines, gradeLine, isStrong, gradePlay } from '../site/core.js';
+import { view, pickBest, pickLong, pickSteady, hitList, bigList, needles, pickLines, gradeLine, isStrong, gradePlay, dec } from '../site/core.js';
 import { LIVE, price, toScore, gameState, sameGame, readSummary, nowOf, bestLive, bestRule, tallyLive } from '../site/live.js';
-import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList, bestList, score, hold, listTotals, cuts } from '../site/edge.js';
+import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList, bestList, score, hold, listTotals, cuts, grade, bestBoost, boosted, boostGrade } from '../site/edge.js';
 import { oddsNeed, slowdown, etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, absences, missingShare, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
@@ -452,6 +452,15 @@ function lockNeedles() {
   b.nd = x.map(({ v, shots, sharp }) => ({ i: v.p.i, s: v.side, l: v.p.l, price: v.best, bk: v.book, w: v.l10[0], n: v.l10[1], sw: v.season[0], sn: v.season[1], ...(shots ? { shots } : {}), ...(sharp ? { sharp: 1 } : {}) }));
   console.log(`Needles: ${b.nd.length}`);
 }
+/** One boost pick per book per day, locked at the same time as the needles, so the top grades keep a real record. */
+function lockBoosts() {
+  const b = boards[today], dow = new Date(today + 'T12:00:00Z').getUTCDay(); if (b.bo || etClock < (dow % 6 === 0 ? 11 : 16.5)) return;
+  const x = DEFAULT_BOOKS.map((book) => bestBoost({ ...b, lines: [] }, { book, pct: 30, lo: 2, hi: 6, sig, now: NOW })).filter((w) => w?.ev > 0); if (!x.length && etClock < 19) return;
+  b.bo = x.map((w) => { const g = w.legs[0]; return { i: g.id, s: g.s, l: g.l, price: g.price, bk: w.bk, pct: 30, g: boostGrade(w)[0] }; });
+}
+function gradeBoosts(b, out) {
+  for (const x of b.bo || []) { const res = b.props.find((p) => p.i === x.i)?.res; if (typeof res !== 'number' || res === x.l) continue; const d = boosted(dec(x.price), x.pct), u = res > x.l === !x.s ? d - 1 : -1, t = ((out.grade ??= {})[x.g + ' with a 30% boost'] ??= [0, 0, 0, 0, 0]); [1, +(u > 0), 1 / d, u, u * u].forEach((y, i) => (t[i] = Math.round((t[i] + y) * 1e3) / 1e3)); }
+}
 /** Longshot records: needles at their locked price, and big plays by spot in each sport (top 2, then 3 to 10) at the last price. */
 function gradeLong(b) {
   const o = { nd: [0, 0, 0, 0] }, add = (k, res, l, s, price) => { if (typeof res !== 'number' || res === l) return; const x = (o[k] ||= [0, 0, 0, 0]), w = res > l === !s; x[0]++; x[1] += w ? 1 : 0; x[2] += 1 / decimal(price); x[3] += w ? decimal(price) - 1 : -1; };
@@ -714,7 +723,7 @@ async function sendAlerts() {
   const { best, needle } = cardPicks(boards[slate]), byId = new Map(boards[slate].props.map((p) => [p.i, p]));
   if (!best.length || (best.length < 2 && slate === today && etClock < 18)) return console.log(`Daily card for ${slate}: waiting, ${best.length} picks worth betting so far`);
   const name = (v) => { const m = SPORTS[v.p.k].markets[v.p.m]; return m.thr === v.p.l + 0.5 ? (v.side ? 'No ' : '') + m.label : `${v.side ? 'Under' : 'Over'} ${v.p.l} ${m.label}`; };
-  const line = (v) => `${v.p.p}, ${name(v)}\n${v.best > 0 ? '+' : ''}${v.best} ${BOOKS[v.book].n}, ${Math.round(v.prob * 100)}% chance, needs ${Math.round(v.need * 100)}%`;
+  const line = (v) => `${v.p.p}, ${name(v)}\n${v.best > 0 ? '+' : ''}${v.best} ${BOOKS[v.book].n}, ${Math.round(v.prob * 100)}% chance, needs ${Math.round(v.need * 100)}%${((g) => (g && g[0] !== '?' ? `. Grade ${g[0]}` : ''))(grade(v.priceEv, dec(v.best), { books: v.p.nb }))}`;
   const leg = (g) => { const p = byId.get(g.i), m = SPORTS[p.k].markets[p.m]; return `${p.p} ${m.thr === g.l + 0.5 ? (g.s ? 'no ' : '') + m.label : `${g.s ? 'under' : 'over'} ${g.l} ${m.label}`}`; };
   const last = Object.keys(state.cards).filter((d) => d < slate && cardDone(d)).sort().pop(), g = last && gradeCard(last);
   const text = best.map((v, i) => `${i + 1}. ${line(v)}`).concat(needle ? [`Longshot: ${leg(needle)}, +${needle.price} ${BOOKS[needle.bk].n}`] : [], g?.[0] ? [`Last card: ${g[1]}-${g[0] - g[1]}, ${g[3] > 0 ? '+' : ''}${g[3].toFixed(1)}u at 1u each`] : []).join('\n\n');
@@ -756,13 +765,13 @@ async function main() {
   nightSnapshot();
   logPlays(dates);
   await attempt('Live record', () => logLive(dates));
-  lockNeedles();
+  lockNeedles(); lockBoosts();
   logStrong(); pullPlays(); logBest(); logLists();
   for (const d of dates) {
     const b = boards[d];
     if (!b.props.length && !b.lines?.length) continue;
     const sb = d <= today ? scoreboard(b) : null; save(f('boards', d + '.json'), b);
-    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); report[d].hits = gradeHits(b); report[d].strong = gradeStrong(b); report[d].sb = sb; report[d].best3 = gradeStrong(b, b.bp); report[d].pulled = gradeStrong(b, (b.bp || []).filter((x) => x.out)); report[d].longs = gradeLong(b); if (b.props.length) report[d].cuts = cuts(b, { books: DEFAULT_BOOKS, name: (p) => SPORTS[p.k]?.markets[p.m]?.label || p.m, skip: isYes }); report[d].live = tallyLive(b.lc || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
+    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); report[d].hits = gradeHits(b); report[d].strong = gradeStrong(b); report[d].sb = sb; report[d].best3 = gradeStrong(b, b.bp); report[d].pulled = gradeStrong(b, (b.bp || []).filter((x) => x.out)); report[d].longs = gradeLong(b); if (b.props.length) report[d].cuts = cuts(b, { books: DEFAULT_BOOKS, name: (p) => SPORTS[p.k]?.markets[p.m]?.label || p.m, skip: isYes }); if (report[d].cuts) gradeBoosts(b, report[d].cuts); report[d].live = tallyLive(b.lc || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
   }
   save(f('report.json'), report);
   Object.assign(sig, judge(report)); save(f('signals.json'), sig);

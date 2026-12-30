@@ -80,7 +80,7 @@ function best(q, k, m, books, steps, sl, lag, ok) {
  * sharp books on the same side, and history that doesn't disagree. Kinds of play that keep losing to the closing price are held back.
  */
 export function topPlays(b, { books, sig = {}, now = Date.now(), shadow = false } = {}) {
-  const all = [], open = (id) => { const e = b.ev[id]; return e && !e.st && Date.parse(e.t) > now; }, fresh = (at) => now - Date.parse(at) < 2.5 * 36e5, push = (x, base) => { const held = !!sig.kinds?.[base.kind]?.off; if (!held || shadow) all.push({ ...x, ...base, held, units: dec(x.price) <= 2.1 ? 0.5 : 0.25 }); };
+  const all = [], open = (id) => { const e = b.ev[id]; return e && !e.st && Date.parse(e.t) > now; }, fresh = (at) => now - Date.parse(at) < 2.5 * 36e5, push = (x, base) => { const held = !!sig.kinds?.[base.kind]?.off; if (!held || shadow) all.push({ ...x, ...base, held, units: 0.25 }); };
   for (const p of b.props) {
     if (p.off || p.lv || p.alt || p.fe || p.inj || p.to || !p.tm || p.lu?.[0] === 'bench' || p.n < 10 || p.q == null || p.f == null || p.nb + (p.ol?.length || 0) < 5 || !open(p.e) || !fresh(p.at)) continue;
     const q = quotes(p), x = best(q, p.k, p.m, books, sig.steps, p.sl, b.ev[p.e].lag, (y) => (y.s ? p.f - p.q : p.q - p.f) >= 0); if (!x) continue;
@@ -183,6 +183,7 @@ export function cuts(b, { books, name = (p) => p.m, skip = () => false } = {}) {
     if (typeof p.res !== 'number' || p.res === p.l || p.lv || p.off || p.fe || b.ev[p.e]?.late === 'live') continue;
     for (const side of skip(p) ? [0] : [0, 1]) {
       const v = view(p, { books, side }); if (v.best == null || v.priceEv > 0.15) continue; const d = dec(v.best), w = p.res > p.l === !side, go = (s, k) => put(s, k, w, d);
+      const gr = grade(v.priceEv, d, { books: p.nb, news: hold(b, { ...v, p: { ...p, res: null } })?.[0] }); if (gr && gr[0] !== '?') go('grade', gr[0]);
       if (p.nb >= 3) go('odds', d < 1.5 ? 'Shorter than -200' : d < 1.667 ? '-200 to -150' : d < 1.87 ? '-150 to -115' : d <= 2.05 ? '-115 to +105' : d <= 2.5 ? '+105 to +150' : d <= 4 ? '+150 to +300' : d <= 11 ? '+300 to +1000' : 'Longer than +1000');
       if (d < 1.5 || d > 2.5 || p.nb < 4 || p.alt || v.priceEv == null) continue;
       const good = v.priceEv >= 0, over = v.priceEv <= -0.02, q = { ...p, res: null }, s = score(b, { ...v, p: q }), hit = v.l10?.[1] >= 8 ? v.l10[0] / v.l10[1] : null;
@@ -280,10 +281,14 @@ export function grade(ev, d, { books = 9, list = false, proven = false, news = n
   if (news) return ['F', news]; if (ev == null || d == null || books < 4) return null; if (ev > 0.1 || (ev > 0.07 && !list)) return ['?', 'Price looks off, check first'];
   if (d > 4) return ['F', 'Long odds']; const n = Math.round(-ev * 100);
   if (ev <= -0.05) return ['F', `${n}% overpriced`]; if (ev <= -0.02) return ['D', `${n}% overpriced`]; if (ev < 0) return ['C', 'Fair price'];
-  return list ? [proven ? 'A' : 'B+', 'Best price'] : ['B', 'Good price'];
+  return [list && proven ? 'A' : 'B', 'Good price'];
 }
 /** The same for a bet with a profit boost on it, where ev is the return after the boost. */
-export const boostGrade = (ev) => (ev >= 0.1 ? ['A+', 'With a boost'] : ev >= 0.05 ? ['A', 'With a boost'] : ev > 0 ? ['B', 'With a boost'] : ['D', 'Boost is too small']);
+export const TESTED = ['basketball_nba', 'hockey_nhl'];
+const known = (w) => w.legs.length === 1 && !!w.legs[0].p && TESTED.includes(w.legs[0].k);
+/** The best single for a boost at one book: a kind of bet that was tested on past games first, anything else only if there is none. */
+export const bestBoost = (b, o) => boostPlays({ ...b, lines: [], props: b.props.filter((p) => TESTED.includes(p.k)) }, { ...o, legs: 1 }).plays.find((w) => w.ev >= 0.05) || boostPlays(b, { ...o, legs: 1 }).plays[0];
+export const boostGrade = ({ ev, ...w }) => (ev >= 0.1 && known(w) ? ['A+', 'With a boost'] : ev >= 0.1 ? ['A', 'With a boost, not tested'] : ev >= 0.05 ? ['A', 'With a boost'] : ev > 0 ? ['B', 'With a boost'] : ['D', 'Boost is too small']);
 
 /** Things for a bet minus things against it. Null for anything the score was not tested on: long odds, thin history, few books, hurt or benched. */
 export function score(b, v, steps) {
