@@ -149,3 +149,5 @@ dialog{transition:transform .22s cubic-bezier(.2,.9,.3,1)}dialog.drag{transition
 .cmp{width:100%}.cmp td,.cmp th{padding:11px 0;text-align:right;font-size:16px}.cmp th{font-size:13px}.cmp td:first-child,.cmp th:first-child{text-align:left}.cmp td{border-top:1px solid var(--line);color:var(--ink)}.cmp td small{display:block;color:var(--dim);font-size:13px}.cmp th:nth-child(2):not(:last-child),.cmp td:nth-child(2):not(:last-child){width:34%}.cmp .top b{color:var(--go)}
 
 .gap{display:block;margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--gobg);font-size:15px;color:var(--ink)}.gap b{display:block;color:var(--go)}
+
+.verdict .gd b{display:inline-grid;letter-spacing:0}.verdict.go .gd.gB b{background:var(--go);color:var(--ongo)}[data-say] .gd{margin:0 8px 0 0;gap:0;vertical-align:middle}
