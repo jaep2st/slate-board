@@ -127,7 +127,7 @@ export function noVig(prices) {
   return q.map((x) => x ** lo);
 }
 /** Moneyline, spread and total rows for one game. Keeps every number at least one book uses as its main line. */
-export function readLines(ev, now, soccer = false) {
+export function readLines(ev, now, soccer = false, ids = null) {
   const rows = new Map(), h = norm(ev.home_team), a = norm(ev.away_team);
   for (const b of ev.bookmakers || []) {
     if (!BOOKS[b.key] || b.pregame_only) continue;
@@ -139,7 +139,7 @@ export function readLines(ev, now, soccer = false) {
       for (const o of os) {
         const s = side(o); if (s == null) continue; const l = m.key === 'h2h' ? 0 : m.key === 'totals' ? o.point : s ? -o.point : o.point; if (!Number.isFinite(l)) continue;
         const key = m.key + '|' + l; if (!rows.has(key)) rows.set(key, { m: m.key, l, bk: {}, main: new Set() });
-        const r = rows.get(key), main = (o.line_type || m.line_type || 'main') === 'main'; (r.bk[b.key] ||= [])[s] ??= o.price; if (main) { r.bk[b.key][s] = o.price; r.main.add(b.key); }
+        const r = rows.get(key), main = (o.line_type || m.line_type || 'main') === 'main'; (r.bk[b.key] ||= [])[s] ??= o.price; if (main) { r.bk[b.key][s] = o.price; r.main.add(b.key); } keepId(ids, `gl:${m.key}:${l}`, b.key, s, o.book_outcome_id, main);
       }
     }
   }
@@ -152,7 +152,10 @@ export function readLines(ev, now, soccer = false) {
   return out.sort((x, y) => (x.m < y.m ? -1 : x.m > y.m ? 1 : y.mn - x.mn));
 }
 
-export function readEvent(ev, sport, now, late = false) {
+/** ids, when given, is filled with each book's own bet ids by player, bet and line, for links that open the bet. */
+const SLIP = new Set(['fanduel', 'draftkings', 'betmgm', 'betrivers']);
+const keepId = (ids, key, bk, side, id, main) => { if (!ids || !id || !SLIP.has(bk)) return; const x = ((ids[key] ||= {})[bk] ||= []); if (x[side] == null || main) x[side] = String(id); };
+export function readEvent(ev, sport, now, late = false, ids = null) {
   const rows = new Map(), idByName = new Map();
   const all = [];
   for (const b of ev.bookmakers || []) {
@@ -167,7 +170,7 @@ export function readEvent(ev, sport, now, late = false) {
         if (!r || notPlayer(r.player)) continue;
         const nm = norm(r.player);
         if (r.pid) idByName.set(nm, r.pid);
-        all.push({ ...r, nm, bk: b.key, price: o.price, mk: spec.as || m.key, main: (o.line_type || m.line_type || 'main') === 'main' });
+        all.push({ ...r, nm, bk: b.key, price: o.price, mk: spec.as || m.key, oid: o.book_outcome_id, main: (o.line_type || m.line_type || 'main') === 'main' });
       }
     }
   }
@@ -180,6 +183,7 @@ export function readEvent(ev, sport, now, late = false) {
     const pair = (at.bk[r.bk] ||= [null, null]);
     if (pair[r.side] == null || r.main) pair[r.side] = r.price;
     if (r.main) at.main.add(r.bk);
+    keepId(ids, `${pk}:${r.mk}:${r.line}`, r.bk, r.side, r.oid, r.main);
   }
   // Exchange prices with no real money behind them: one side only, or a wide gap between the sides. Tested Dec 26-28, they were 3 to 4 times further off than any book.
   for (const row of rows.values()) for (const at of row.lines.values()) for (const bk of ['novig', 'prophetx']) {

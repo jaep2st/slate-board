@@ -121,7 +121,7 @@ async function refreshOdds(k, s) {
   const night = etClock >= 20.6 && etClock < 22 && age > 1.4 * H && up.some((e) => etDate(e.t) === addDays(today, 1)); // one look at tomorrow's lines for the 9pm message
   if (age < every * thrift() && !missed.length && !night) return;
   const params = { markets: [...Object.keys(s.markets), 'h2h', 'spreads', 'totals'].join(','), // game lines ride along in the same request
-     bookmakers: Object.keys(BOOKS).join(','), ...(missed.length ? { includePregameOnly: 'true' } : {}) };
+     bookmakers: Object.keys(BOOKS).join(','), includeLinks: 'true', includeBookIds: 'true', ...(missed.length ? { includePregameOnly: 'true' } : {}) };
   let rows;
   try { rows = list(await api(`/sports/${k}/odds`, params)); }
   catch (e) { if (e.status === 400 || e.status === 422) rows = list(await api(`/sports/${k}/odds`, { markets: params.markets })); else throw e; }
@@ -145,8 +145,8 @@ async function refreshOdds(k, s) {
     if (!ages.seen) { const b = ev.bookmakers?.[0], m = b?.markets?.[0]; Object.defineProperty(ages, 'seen', { value: 1 }); console.log('Feed fields:', JSON.stringify({ book: Object.keys(b || {}), market: Object.keys(m || {}), outcome: m?.outcomes?.[0] })); }
     const upd = (ev.bookmakers || []).map((b) => [b.key, Math.max(0, Date.parse(b.last_update) || 0, ...(b.markets || []).flatMap((m) => [m.last_update, ...(m.outcomes || []).map((o) => o.last_seen_at)]).map((x) => Date.parse(x) || 0))]).filter((x) => x[1]), ts = upd.map((x) => x[1]).sort((x, y) => x - y), mid = ts[ts.length >> 1];
     lagging[k + ':' + id] = upd.filter((x) => mid - x[1] > 36e5).map((x) => x[0]); for (const [b, x] of upd) (ages[b] ||= []).push((NOW - x) / 6e4);
-    const gl = readLines(ev, NOW, k.startsWith('soccer')); if (gl.length) freshL[k].set(id, gl);
-    const r = readEvent(ev, s, NOW);
+    const slip = {}, gl = readLines(ev, NOW, k.startsWith('soccer'), slip); if (gl.length) freshL[k].set(id, gl);
+    const r = readEvent(ev, s, NOW, false, slip); saveLinks(`${k}:${id}`, t, ev, slip, r, gl);
     if (r.length) fresh[k].set(id, r);
   }
   for (const i in state.late) if (!d.ev[i] || Date.parse(d.ev[i].t) < NOW - 48 * H) delete state.late[i];
@@ -154,6 +154,12 @@ async function refreshOdds(k, s) {
   state.odds[k] = NOW; touched.add(k);
 }
 
+/** Links that open a bet at his books, one small file per game, only for lines the board shows. Free: the ids ride along with the odds. */
+function saveLinks(key, t, ev, slip, props, lines) {
+  const keep = new Set([...lines.map((x) => `gl:${x.m}:${x.l}`), ...props.flatMap((r) => [r.line, ...(r.ol || r.others || []).map((o) => o[1])].map((l) => `${r.pk}:${r.mk}:${l}`))]), b = Object.fromEntries(Object.entries(slip).filter(([i]) => keep.has(i))), ev1 = {};
+  for (const x of ev.bookmakers || []) if (['fanduel', 'draftkings', 'betmgm', 'betrivers'].includes(x.key) && (x.link || x.book_event_id)) ev1[x.key] = [x.book_event_id ? String(x.book_event_id) : null, /^https:\/\//.test(x.link || '') ? x.link : null];
+  if (!Object.keys(b).length) return; const name = key.replace(/[^\w-]/g, '_'); save(f('links', name + '.json'), { ev: ev1, b }); (state.lk ||= {})[name] = t;
+}
 const injuries = readJson(f('injuries.json'), {});
 const HAS_INJ = /^(football|basketball_(nba|wnba)|hockey|baseball)/;
 async function refreshInjuries(k) {
@@ -800,6 +806,7 @@ async function main() {
   save(f('injuries.json'), injuries);
   state.quota = { day: utcDay, left: remaining };
   save(f('state.json'), state);
+  for (const x of fs.existsSync(f('links')) ? fs.readdirSync(f('links')) : []) { const n = x.replace('.json', ''); if (!(state.lk?.[n] > NOW - H)) { fs.rmSync(f('links', x)); delete state.lk?.[n]; } }
   const have = fs.existsSync(f('boards')) ? fs.readdirSync(f('boards')).map((x) => x.slice(0, 10)).sort() : [];
   for (const d of have) if (d < addDays(today, -KEEP_DAYS)) fs.rmSync(f('boards', d + '.json'));
   const wait = active.length ? boxQueue(active).filter((x) => x.pr < 40).length : 0;

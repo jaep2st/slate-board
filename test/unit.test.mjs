@@ -262,3 +262,8 @@ test('findings stay quiet until something is clear, then say what to do', () => 
   assert.deepEqual(f.map((x) => x[1]), [1, -1, 1, -1]); assert.match(f[0][2], /Best prices: making money/); assert.match(f[1][3], /Stop betting it/); assert.ok(!f.some((x) => /Grade F/.test(x[2])));
   assert.notEqual(Ed.verdict(many(600, 0, 0.545))[1], 'Making money'); // a good run is not proof
 });
+test('each book\'s own bet id is kept by player, bet, line and side', () => {
+  const S = { markets: { player_points: { label: 'points' } } }, o = (name, price, id) => ({ name, description: 'Paul George', point: 18.5, price, book_outcome_id: id }), ids = {}, now = Date.parse('2026-12-30T20:00:00Z');
+  L.readEvent({ bookmakers: [{ key: 'fanduel', markets: [{ key: 'player_points', outcomes: [o('Over', -110, '742.1:22'), o('Under', -110, '742.1:23')] }] }, { key: 'pinnacle', markets: [{ key: 'player_points', outcomes: [o('Over', -110, 'x'), o('Under', -110, 'y')] }] }] }, S, now, false, ids);
+  assert.deepEqual(Object.values(ids), [{ fanduel: ['742.1:22', '742.1:23'] }]); assert.match(Object.keys(ids)[0], /:player_points:18\.5$/);
+});

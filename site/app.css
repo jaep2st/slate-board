@@ -151,3 +151,5 @@ dialog{transition:transform .22s cubic-bezier(.2,.9,.3,1)}dialog.drag{transition
 .gap{display:block;margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--gobg);font-size:15px;color:var(--ink)}.gap b{display:block;color:var(--go)}
 
 .verdict .gd b{display:inline-grid;letter-spacing:0}.verdict.go .gd.gB b{background:var(--go);color:var(--ongo)}[data-say] .gd{margin:0 8px 0 0;gap:0;vertical-align:middle}
+
+.gobk{margin:14px 0}.gobk:empty{display:none}.btn.book{display:flex;align-items:center;justify-content:center;gap:9px;margin:0;text-decoration:none;background:var(--gobg);color:var(--go);border:1px solid var(--go)}.gobk p{margin-top:8px}.gobk .see{display:inline;min-height:0;padding:0;font-size:14px}.stask b,.stask>span{display:block}.stask .pick1{margin-top:10px}

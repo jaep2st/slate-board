@@ -128,7 +128,7 @@ function drawBoost() {
   const list = boosts.slice(0, 3), title = (w) => (w.legs.length > 1 ? `${w.legs.length}-leg parlay` : w.legs[0].p ? w.legs[0].p.p : betText(w.legs[0], b.ev[w.legs[0].e])), bk = (k) => meta.books[k]; if (BO.on >= list.length) BO.on = 0;
   const leg = (x) => { const e = b.ev[x.e]; return `<button class="leg" ${x.p ? `data-open="${esc(x.id)}"` : `data-gl="${esc(x.id)}"`} data-side="${x.s}"><span><span class="name">${esc(x.p ? x.p.p : `${e.a} at ${e.h}`)}</span><span class="dim sm">${esc(betText(x, e))}</span></span><b class="num">${am(x.price)}</b></button>`; };
   const one = (w, i) => { const x = w.legs[0], e = b.ev[x.e], open = i === BO.on, solo = w.legs.length === 1, [g] = boostGrade(w); return `<div class="bopt ${open ? 'open' : ''}"><button class="bhead" data-bon="${i}" aria-expanded="${open}"><span class="gd big g${g[0]}"><b>${g}</b></span><span><span class="name">${esc(title(w))}</span>${solo && !x.p ? '' : `<span class="l">${solo ? esc(betText(x, e)) : esc(w.legs.map((y) => y.p.p.replace(/ (Jr\.?|Sr\.?|II|III|IV)$/, '').split(' ').at(-1)).join(', '))}</span>`}<span class="m">${solo ? `${game(e)} · ${when(e)}` : `${pct(w.chance)} chance`}</span></span><span class="hit"><b class="num go">${am(american(w.pay))}</b><small>Was ${am(american(w.d))}</small></span></button>
-    ${open ? `<div class="bbody">${solo ? `<p class="dim sm">${pct(w.chance)} chance to win, worth ${sg(w.ev)} on average with the boost.</p>` : w.legs.map(leg).join('')}<div class="two"><button class="btn" data-boost="${i}" data-units="${units(w)}">Add to My bets</button>${solo ? `<button class="btn alt" ${x.p ? `data-open="${esc(x.id)}"` : `data-gl="${esc(x.id)}"`} data-side="${x.s}">See stats</button>` : ''}</div></div>` : ''}</div>`; };
+    ${open ? `<div class="bbody">${solo ? `<p class="dim sm">${pct(w.chance)} chance to win, worth ${sg(w.ev)} on average with the boost.</p>${goBook(x.bk || w.bk, x.e, x.id, x.l, x.s, x.price)}` : w.legs.map(leg).join('')}<div class="two"><button class="btn" data-boost="${i}" data-units="${units(w)}">Add to My bets</button>${solo ? `<button class="btn alt" ${x.p ? `data-open="${esc(x.id)}"` : `data-gl="${esc(x.id)}"`} data-side="${x.s}">See stats</button>` : ''}</div></div>` : ''}</div>`; };
   $('#sheet').innerHTML = `${topBar()}<div class="in"><h2 class="big">Use a profit boost</h2>
   ${recBox('boost')}<div class="seg" role="group" aria-label="Book">${myBooks().map((k) => `<button data-bobk="${k}" aria-pressed="${BO.book === k}">${esc(bk(k))}</button>`).join('')}</div>
   <div class="bo3">${sel('pct', 'Boost size', [10, 15, 20, 25, 30, 33, 40, 50, 75, 100].map((n) => [n, n + '%']))}${sel('legs', 'Bet type', [[1, 'Single'], [2, '2 legs'], [3, '3 legs'], [4, '4 legs']])}${sel('sport', 'Sport', [['all', 'Any'], ...ks.map((k) => [k, meta.sports[k]])])}</div>
@@ -409,7 +409,7 @@ function openLine(id, s, top) {
   ${r ? `<span class="tag ${r === 'win' ? 'g' : r === 'loss' ? 'r' : ''}">${resWord[r]}</span>` : ''}
   ${y.best == null ? '' : `<div class="card stats" style="box-shadow:none;background:var(--fill)"><div><b class="num">${am(y.best)}</b>${esc(meta.books[y.book])}${x.m === 'h2h' ? '' : ` at ${x.m === 'totals' ? x.l : pts(sideLine('spreads', x.l, s))}`}</div><div><b class="num">${y.fair == null ? '–' : am(fairOdds(y.fair))}</b>Fair price</div><div><b class="num">${pct(y.fair)}</b>Chance</div></div>`}
   ${top ? verdict(top) : !open || y.best == null ? '' : `<div class="verdict ${good ? 'go' : y.ev == null || x.nb < 4 || y.ev > 0.08 ? '' : 'no'}"><b>${good ? 'Good price' : y.ev == null || x.nb < 4 ? 'Not enough books' : y.ev > 0.08 ? 'Check first' : 'Pass'}</b><span>${good ? `Pays ${sg(y.ev)} over the long run if the market is right. Pass if it drops below ${am(fairOdds(y.fair / 1.01))}.` : y.ev == null || x.nb < 4 ? 'Too few books have both sides of this number to know the fair price.' : y.ev > 0.08 ? 'This is far better than every other book, which usually means an old price.' : `You'd want ${am(fairOdds(y.fair / 1.01))} or better.`}</span></div>`}
-  ${open && y.best != null ? `<form id="gbet"><div class="two" style="margin-top:14px"><label style="flex:1" class="sm dim">Your odds<input id="gp" inputmode="text" autocomplete="off" value="${am(top ? top.price : y.best)}"></label><label style="flex:1" class="sm dim">Units<input id="gu" inputmode="decimal" autocomplete="off" value="0.25"></label></div><button class="btn">Add to My bets</button></form>` : ''}
+  ${open && y.best != null ? `${goBook(top ? top.bk : y.book, x.e, x.i, x.l, s, top ? top.price : y.best)}<form id="gbet"><div class="two" style="margin-top:14px"><label style="flex:1" class="sm dim">Your odds<input id="gp" inputmode="text" autocomplete="off" value="${am(top ? top.price : y.best)}"></label><label style="flex:1" class="sm dim">Units<input id="gu" inputmode="decimal" autocomplete="off" value="0.25"></label></div><button class="btn">Add to My bets</button></form>` : ''}
   ${lineCompare(b, x, s, y)}
   ${other.length ? `<h2>Other numbers</h2><div class="scroll slim">${other.map((z) => `<button class="chip ${goodLine(z.x, z) ? 'good' : ''}" data-gl="${esc(z.x.i)}" data-side="${s}">${x.m === 'totals' ? z.x.l : pts(sideLine('spreads', z.x.l, s))} at ${am(z.best)} · ${esc(meta.books[z.book])}</button>`).join('')}</div>` : ''}
   <button class="btn alt" data-game="${esc(x.e)}">Everything on this game</button>${open ? teamNews(e) : ''}
@@ -497,11 +497,38 @@ ${prices(v, row)}
   <p class="dim sm" style="margin-top:12px">Prices from ${new Date(p.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}${inGame(p) ? ', taken after the game started' : e.late ? '. This game was added late, using the last pregame prices books left up' : begun(e) ? ', the last check before the game' : ''}.</p>`;
 }
 const flags = (p) => `${p.inj && p.res == null ? `<span class="tag r">${esc(p.inj.filter(Boolean).join(', '))}. Check status</span>` : ''}${p.fe ? '<span class="tag">Books post one side only, so fair price is a rough estimate</span>' : ''}${inGame(p) && !p.np ? '<span class="tag r">Prices taken during the game</span>' : ''}${p.off && p.res == null ? '<span class="tag r">Line taken down</span>' : ''}${p.n < 10 ? `<span class="tag">Small sample, ${p.n} games</span>` : ''}`;
+/* ---------- Open the bet at the book ---------- */
+const STATES = 'AZ CO CT DC DE IA IL IN KS KY LA MA MD ME MI MO MS NC NH NJ NV NY OH OR PA TN VA VT WV WY'.split(' '), links = {};
+const slipKey = (id, e, l) => (id.startsWith('gl:') ? `gl:${id.slice(4 + e.length)}` : `${id.slice(e.length + 1).replace(/~.*$/, '')}:${l}`);
+const linkFile = (e) => { const n = e.replace(/[^\w-]/g, '_'), x = links[n]; if (!x || Date.now() - x.at > 3e5) links[n] = { at: Date.now(), p: get(`links/${n}.json`).catch(() => null) }; return links[n].p; };
+/** [address, true when it loads the bet itself] for one book, or null when the feed has no link. */
+function slipLink(f, bk, key, s) {
+  const id = f?.b?.[key]?.[bk]?.[s], [ev, page] = f?.ev?.[bk] || [], st = (cfg.st || '').toLowerCase(), q = encodeURIComponent;
+  if (id && bk === 'fanduel' && /^[\d.]+:\d+$/.test(id)) { const [m, x] = id.split(':'); return [`https://sportsbook.fanduel.com/addToBetslip?marketId=${m}&selectionId=${x}`, true]; }
+  if (id && bk === 'draftkings') return [`https://sportsbook.draftkings.com/?outcomes=${q(id)}`, true];
+  if (id && bk === 'betmgm' && /:/.test(ev || '') && /^\d+:\d+$/.test(id)) return [`https://sports.${st}.betmgm.com/en/sports?options=${q(ev).replace('%3A', ':')}-${id.replace(':', '-')}&type=Single`, true];
+  if (id && ev && bk === 'betrivers' && /^\d+$/.test(id)) return [`https://${st}.betrivers.com/?page=sportsbook#event/${q(ev)}?coupon=single|${id}`, true];
+  if (!page || !/^https:\/\/([\w-]+\.)*(fanduel|draftkings|betmgm|betrivers)\.com\//.test(page)) return null;
+  return [page.replace(/^https:\/\/sports\.\w\w\.betmgm/, `https://sports.${st}.betmgm`).replace(/^https:\/\/\w\w\.betrivers/, `https://${st}.betrivers`), false];
+}
+const goBook = (bk, e, id, l, s, price) => (['fanduel', 'draftkings', 'betmgm', 'betrivers'].includes(bk) && board().ev[e] && !begun(board().ev[e]) ? `<div class="gobk" data-gobk="${bk}" data-e="${esc(e)}" data-k="${esc(slipKey(id, e, l))}" data-s="${s}" data-price="${am(price)}"></div>` : '');
+/** Fill in the buttons once the game's links are here. Kept as real links so the phone can hand them to the book's app. */
+async function fillBooks() {
+  for (const x of document.querySelectorAll('[data-gobk]:empty')) {
+    const { gobk: bk, e, k, s: side, price } = x.dataset, f = await linkFile(e); if (!x.isConnected || x.firstChild) continue;
+    const y = slipLink(f, bk, k, +side), local = bk === 'betmgm' || bk === 'betrivers', name = esc(meta.books[bk]); if (!y) continue;
+    const pick = (t) => `<label class="pick1">${t}<select data-st="1" aria-label="State you bet in"><option value="">Choose</option>${STATES.map((z) => `<option ${cfg.st === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>`;
+    x.innerHTML = local && !cfg.st ? `<div class="card pad stask"><b>Which state are you betting in?</b><span class="dim sm">${name} has a separate site for each one.</span>${pick('')}</div>`
+      : `<a class="btn book" href="${esc(y[0])}" target="_blank" rel="noopener noreferrer">Open in ${name} <b class="num">${price}</b></a><p class="dim sm">${y[1] ? 'Opens with this bet on your slip. Check the line and odds before you place it.' : `Opens the game. Find this bet there.`}${local ? ` <button class="see" data-act="restate">${cfg.st} site, change</button>` : ''}</p>`;
+  }
+}
+new MutationObserver(() => fillBooks()).observe($('#sheet'), { childList: true });
 function drawSheet() {
   const { p, n } = sheet, v = view(p, sheet.side), e = board().ev[p.e], s = v.side, x = sheet.top?.s === s ? sheet.top : null;
   $('#sheet').innerHTML = `${topBar(1)}<div class="in"><div class="head">${av(p, e)}<span><span class="name">${esc(p.p)}</span><span class="dim sm">${game(e)} · ${when(e)}</span></span>${v.best == null || x ? '' : `<span class="odds"><b class="num">${am(v.best)}</b><small>${esc(meta.books[v.book])}</small></span>`}</div>
   ${x ? verdict(x) + (x.l !== p.l ? `<p class="dim sm" style="margin-top:14px">Everything below is for ${p.l}, the number most books use.</p>` : '') : ''}<p class="bet" ${x && x.l === p.l ? 'hidden' : ''}>${esc(pickText(p.m, p.k, s, p.l))}</p>${yn(p.k, p.m, p.l) && !p.fe && Object.values(p.bk).some((x) => x[1] != null) ? seg('side', String(s), [['0', 'Yes'], ['1', 'No']]) : ''}${v.prob != null && v.need != null ? meter(v) : `<p class="dim sm">${p.np ? 'Books had closed this bet before the board first saw the game, so there are no odds to show. Season history only.</p>' : inGame(p) ? 'This game started before the board was running, so only in-game prices were left. Those move with the score, so no edge is shown.</p>' : 'No fair price for this one, because no book posts both sides or there is no history yet. Hit rate only.</p>'}`}
   ${(() => { const g = x ? topGrade(x) : gradeOf(v) || preGrade(v); return g ? `<button class="card gline" data-act="grades"><span class="gd big g${/[?–]/.test(g[0]) ? 'x' : g[0][0]}"><b>${g[0]}</b></span><span><b>${esc(g[1])}</b><small>${GR.find((y) => y[0] === g[0])?.[1].split('. ')[0] || (/^Old/.test(g[1]) ? 'It gets a grade once newer odds come in' : g[0] === '–' ? 'There is no reliable fair price, so treat it as a guess' : 'These odds are far from every other book, so they may be old')}. Tap for what grades mean.</small></span></button>` : ''; })()}
+  ${x ? goBook(x.bk, p.e, p.i, x.l, s, x.price) : v.best == null ? '' : goBook(v.book, p.e, p.i, p.l, s, v.best)}
   ${resTag(p, s)}${flags(p)}
   ${know(v, board())}
   ${details(v, n)}
@@ -986,7 +1013,7 @@ document.addEventListener('click', async (ev) => {
   if (ev.target === $('#sheet') || ev.target === $('#filters')) return ev.target.close();
   const b = ev.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
   if (d.ho) { HO.odds = d.ho; store.set('hits', HO); hitsN = 20; return draw(); } if (d.act === 'hgood') { HO.good = !HO.good; store.set('hits', HO); hitsN = 20; return draw(); } if (d.act === 'score') { if ($('#sheet').open) $('#sheet').close(); more = 'score'; tab = 'more'; draw(); scrollTo(0, 0); return; } if (d.ck) { CK[d.ck] = !CK[d.ck]; store.set('quick', CK); const y = scrollY; draw(); scrollTo(0, y); return; } if (d.act === 'ckall') { Object.assign(F, FD, { q: '', lo: -200, hi: 150, when: 'up', sort: 'hit' }); keep(); gm = 'players'; tab = 'props'; shown = 40; draw(); scrollTo(0, 0); return; } if (d.act === 'fresh') return freshen(true); if (d.act === 'tmore') { topN = 99; return draw(); } if (d.act === 'bmore') { bestN += 20; return draw(); } if (d.act === 'hmore') { hitsN += 40; return draw(); }
-  if (d.act === 'grades') return openGrades(); if (d.bobk) { BO.book = d.bobk; BO.on = 0; store.set('boost', BO); return drawBoost(); } if (d.bon) { BO.on = +d.bon === BO.on ? -1 : +d.bon; return drawBoost(); } if (d.act === 'boost') return openBoost(); if (d.boost) return addBoost(+d.boost, +d.units);
+  if (d.act === 'grades') return openGrades(); if (d.act === 'restate') { cfg.st = ''; store.set('cfg2', cfg); document.querySelectorAll('[data-gobk]').forEach((x) => { x.innerHTML = ''; }); return fillBooks(); } if (d.bobk) { BO.book = d.bobk; BO.on = 0; store.set('boost', BO); return drawBoost(); } if (d.bon) { BO.on = +d.bon === BO.on ? -1 : +d.bon; return drawBoost(); } if (d.act === 'boost') return openBoost(); if (d.boost) return addBoost(+d.boost, +d.units);
   if (d.top) openTop(+d.top); else if (d.more != null) { more = d.more; draw(); scrollTo(0, 0); }
   else if (d.game) openGame(d.game); else if (d.act === 'gback') { const g = G; leaveGame(); tab = g.from; draw(); scrollTo(0, g.y); }
   else if (d.act === 'gjump') scrollTo({ top: $('#gprops').getBoundingClientRect().top + scrollY - 76, behavior: 'smooth' });
@@ -1080,6 +1107,7 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'q') { F.q = e.target.value; shown = 40; clearTimeout(qT); qT = setTimeout(drawList, 60); } });
 document.addEventListener('change', (e) => {
   const t = e.target, d = t.dataset;
+  if (d.st) { cfg.st = t.value; store.set('cfg2', cfg); document.querySelectorAll('[data-gobk]').forEach((x) => { x.innerHTML = ''; }); fillBooks(); return; }
   if (d.lt != null) { F.lm = t.value; longN = 10; draw(); return; }
   if (d.bo) { BO[d.bo] = d.bo === 'book' || d.bo === 'sport' ? t.value : +t.value; store.set('boost', BO); const y = $('#sheet').scrollTop; drawBoost(); $('#sheet').scrollTop = y; return; }
   if (d.r) { drawFilters(); return; }
