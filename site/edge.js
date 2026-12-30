@@ -205,10 +205,26 @@ export function groupSay(t) {
   return m - 2.5 * se > 0 ? [1, 'Winning'] : m + 2 * se < 0 ? [-1, 'Losing'] : [0, m > 0 ? 'Ahead so far' : 'Behind so far'];
 }
 /** Is a list working? The closing price answers first, results have the last word once there are enough. Returns [1, 0 or -1, word]. */
-export function verdict(t) {
-  const [n, s, q, , g, , , p, pq] = t, side = (k, sum, sq, min) => { if (k < min) return null; const m = sum / k, se = Math.sqrt(Math.max(1e-9, sq / k - m * m) / k); return m - 1.64 * se > 0 ? 1 : m + 1.64 * se < 0 ? -1 : 0; };
-  const c = side(n, s, q, 100), r = side(g, p, pq, 500); if (c == null && r == null) return [0, 'Too soon'];
+export function verdict(t) { // a dozen lists are checked every day, so a winner has to clear 2.5 times the noise, not 1.64
+  const [n, s, q, , g, , , p, pq] = t, side = (k, sum, sq, min, up = 1.64, down = 1.64) => { if (k < min) return null; const m = sum / k, se = Math.sqrt(Math.max(1e-9, sq / k - m * m) / k); return m - up * se > 0 ? 1 : m + down * se < 0 ? -1 : 0; };
+  const c = side(n, s, q, 100), r = side(g, p, pq, 500, 2.5, 2); if (c == null && r == null) return [0, 'Too soon'];
   if (r) return r > 0 && c !== -1 ? [1, 'Making money'] : [-1, r > 0 ? 'Mixed' : 'Losing']; return c > 0 ? [1, 'Beating the market'] : c < 0 ? [-1, 'Behind the market'] : [0, 'No clear edge'];
+}
+/**
+ * What has become clear since the rules were locked: [key, 1 good or -1 bad, title, what to do]. Only firm answers are returned, so quiet means still waiting.
+ */
+export function findings(report, since = LOCKED) {
+  const L = {}, G = {}, add = (o, k, t) => { if (t) { o[k] ??= t.map(() => 0); t.forEach((x, i) => (o[k][i] += x)); } }, out = [];
+  for (const [d, r] of Object.entries(report)) { if (d < since) continue; for (const [k, t] of Object.entries(r.sb || {})) add(L, k, t); for (const s of ['race', 'grade']) for (const [k, t] of Object.entries(r.cuts?.[s] || {})) add(G, s + '|' + k, t); }
+  const u = (x) => `${x > 0 ? '+' : ''}${x.toFixed(1)}u`;
+  for (const [k, t] of Object.entries(L)) { if (!LISTS[k]) continue; const [w, say] = verdict(t), rec = `${t[5]}-${t[4] - t[5]}, ${u(t[7])}`;
+    if (say === 'Making money') out.push([k + '+', 1, `${LISTS[k]}: making money`, `${rec} at 1 unit a bet. It passed the test, so slightly bigger bets are reasonable.`]);
+    else if (say === 'Losing') out.push([k + '-', -1, `${LISTS[k]}: losing`, `${rec} at 1 unit a bet. Stop betting it.`]);
+    else if (say === 'Beating the market') out.push([k + '^', 1, `${LISTS[k]}: beating the closing odds`, `An early good sign on ${t[0]} picks, not proof. Keep bets small.`]);
+    else if (say === 'Behind the market') out.push([k + 'v', -1, `${LISTS[k]}: getting worse odds than the close`, `An early warning on ${t[0]} picks. Go easy on it.`]); }
+  for (const [k, t] of Object.entries(G)) { const [s, n] = k.split('|'), [w] = groupSay(t); if (!w || (s === 'race' && w < 0) || (s === 'grade' && w < 0 && /^[CDF]$/.test(n))) continue; const nm = s === 'grade' ? `Grade ${n}` : n;
+    out.push([k + w, w, `${nm}: ${w > 0 ? 'winning' : 'losing'}`, `${t[1]}-${t[0] - t[1]}, ${u(t[3])} at 1 unit a bet${s === 'race' ? '. A formula in the race has proven itself.' : w < 0 ? '. Stop betting it.' : '.'}`]); }
+  return out;
 }
 /** Hold back a kind once 100 plays show it losing to the closing price by more than luck explains. It keeps being graded, so it can come back. */
 export function judge(report) {

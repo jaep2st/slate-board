@@ -248,3 +248,10 @@ test('grades follow the price, and an A without a boost must be earned', () => {
   assert.equal(g(0.03, 2, { list: true }), 'B'); assert.equal(g(0.03, 2, { list: true, proven: true }), 'A'); assert.equal(g(0.03, 5), 'F'); assert.equal(g(0.09, 2), '?'); assert.equal(g(0.09, 2, { list: true }), 'B');
   assert.equal(g(0.03, 2, { news: 'Injury news' }), 'F'); assert.equal(g(0.03, 2, { books: 3 }), undefined); assert.deepEqual([0.16, 0.06, 0.01, -0.01].map((ev) => Ed.boostGrade({ ev, legs: [{ p: {}, k: 'hockey_nhl' }] })[0]), ['A+', 'A', 'B', 'D']); assert.equal(Ed.boostGrade({ ev: 0.16, legs: [{ k: 'basketball_ncaab' }] })[0], 'A');
 });
+test('findings stay quiet until something is clear, then say what to do', () => {
+  const day = (sb, cuts) => ({ '2027-01-05': { sb, cuts } }), many = (n, m, w) => [n, n * m, n * (m * m + 1e-4), n * 0.6, n, n * w, n * 0.5, n * (2 * w - 1), n];
+  assert.deepEqual(Ed.findings(day({ prices: many(60, 0.02, 0.6) })), []); assert.deepEqual(Ed.findings({ '2026-12-28': { sb: { prices: many(900, 0.02, 0.6) } } }), []);
+  const f = Ed.findings(day({ prices: many(900, 0.02, 0.6), hits: many(900, -0.02, 0.42) }, { grade: { B: [900, 380, 450, -140, 900], F: [900, 380, 450, -140, 900] }, race: { X: [900, 540, 450, 180, 900] } }));
+  assert.deepEqual(f.map((x) => x[1]), [1, -1, 1, -1]); assert.match(f[0][2], /Best prices: making money/); assert.match(f[1][3], /Stop betting it/); assert.ok(!f.some((x) => /Grade F/.test(x[2])));
+  assert.notEqual(Ed.verdict(many(600, 0, 0.545))[1], 'Making money'); // a good run is not proof
+});

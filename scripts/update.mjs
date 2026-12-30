@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS, PRIOR_FIRST } from './config.mjs';
 import { view, pickBest, pickLong, pickSteady, hitList, bigList, needles, pickLines, gradeLine, isStrong, gradePlay, dec } from '../site/core.js';
 import { LIVE, price, toScore, gameState, sameGame, readSummary, nowOf, bestLive, bestRule, tallyLive } from '../site/live.js';
-import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList, bestList, score, hold, listTotals, cuts, grade, bestBoost, boosted, boostGrade } from '../site/edge.js';
+import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList, bestList, score, hold, listTotals, cuts, grade, bestBoost, boosted, boostGrade, findings } from '../site/edge.js';
 import { oddsNeed, slowdown, etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, absences, missingShare, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
@@ -710,6 +710,13 @@ function gradeCard(d) {
   return out;
 }
 const cardDone = (d) => { const b = boards[d] || readJson(f('boards', d + '.json'), { props: [] }); return state.cards[d].every((c) => b.props.find((p) => p.i === c.i)?.res != null); };
+/** Say so once when a list, grade or formula is proven or failing: a note on Best bets for three days, and one phone message a day at most. */
+async function sendFindings(report) {
+  const said = (state.said ||= {}), old = (d, n) => d < addDays(today, -n); for (const k in said) if (old(said[k].d, 45)) delete said[k];
+  for (const [k, w, t, x] of findings(report)) if (!said[k]) said[k] = { d: today, w, t, x };
+  const al = (state.alerts ||= {}), xs = Object.values(said).filter((x) => !x.sent && !old(x.d, 3)); if (!TOPIC || !xs.length || al.fd === today || etClock < 9 || etClock > 23) return;
+  if (await post(xs.length === 1 ? xs[0].t : `${xs.length} new results`, xs.slice(0, 5).map((x) => (xs.length === 1 ? x.x : `${x.t}\n${x.x}`)).join('\n\n'))) { al.fd = today; for (const x of xs) x.sent = 1; } else notes.push('A results message did not go through.');
+}
 async function sendAlerts() {
   if (!TOPIC) return;
   const al = (state.alerts ||= {}); state.cards ||= {};
@@ -779,6 +786,7 @@ async function main() {
   save(f('tune.json'), learn(report));
   await sendPulls(); if (boards[today]?.bp) save(f('boards', today + '.json'), boards[today]);
   save(f('lineups.json'), lineups);
+  await sendFindings(report);
   await sendAlerts();
   for (const k of touched) save(f('db', k + '.json.gz'), loadDb(k));
   for (const k in refs) { for (const i in refs[k]) if (NOW - refs[k][i].at > 3 * H) delete refs[k][i]; save(f('db', 'ref-' + k + '.json.gz'), refs[k]); }
@@ -789,7 +797,7 @@ async function main() {
   for (const d of have) if (d < addDays(today, -KEEP_DAYS)) fs.rmSync(f('boards', d + '.json'));
   const wait = active.length ? boxQueue(active).filter((x) => x.pr < 40).length : 0;
   save(f('meta.json'), {
-    updated: iso(NOW), notes, remaining, need: Math.round(needed()), fast: active.some((k) => events(k).some((e) => { const x = Date.parse(e.t) - NOW; return !e.dup && x > 0 && x < 3.1 * H; })) && thrift() < 2, backlog: wait, dates: have.filter((d) => d >= addDays(today, -KEEP_DAYS)),
+    updated: iso(NOW), notes, news: Object.values(state.said || {}).filter((x) => x.d >= addDays(today, -2)).map(({ d, w, t, x }) => ({ d, w, t, x })), remaining, need: Math.round(needed()), fast: active.some((k) => events(k).some((e) => { const x = Date.parse(e.t) - NOW; return !e.dup && x > 0 && x < 3.1 * H; })) && thrift() < 2, backlog: wait, dates: have.filter((d) => d >= addDays(today, -KEEP_DAYS)),
     books: Object.fromEntries(Object.entries(BOOKS).map(([k, b]) => [k, b.n])), defaultBooks: DEFAULT_BOOKS,
     sports: Object.fromEntries(Object.entries(SPORTS).map(([k, s]) => [k, s.name])),
     thr: Object.fromEntries(Object.entries(SPORTS).map(([k, s]) => [k, Object.fromEntries(Object.entries(s.markets).filter(([, x]) => x.thr && !x.as).map(([m, x]) => [m, x.thr]))])),
