@@ -101,6 +101,16 @@ export function topPlays(b, { books, sig = {}, now = Date.now(), shadow = false 
 }
 /** How much easier this number is than the one most books use. Zero for moneylines or the same number, below zero when it is harder. */
 export const lineGap = (x) => (x.m === 'h2h' || x.main == null ? 0 : (x.m === 'spreads') === !x.s ? x.l - x.main : x.main - x.l);
+/**
+ * The best lead from past games (Dec 30): one of his books has an easier number on a player prop than most, and the odds are still fair or better after allowing for it.
+ * Definition fixed before the confirmation test on new games: 5+ books, 4+ others to compare, odds from -200 to +150, no more than 15% better than fair.
+ */
+export function betterLine(p, s, { books, steps = STEP } = {}) {
+  if (p.fe || p.alt || p.off || p.lv || p.nb + (p.ol?.length || 0) < 5) return null; const q = quotes(p); let top = null;
+  for (const [bk, l, o, u] of q) { const a = s ? u : o; if (!books.includes(bk) || a == null) continue; const d = dec(a), gap = lineGap({ m: p.m, s, l, main: p.l }); if (d < 1.5 || d > 2.5 || !(gap > 0)) continue;
+    const r = market(q, p.k, p.m, l, bk, steps); if (!r || r.n < 4) continue; const ev = (s ? 1 - r.p : r.p) * d - 1; if (ev <= 0.15 && (!top || ev > top.ev)) top = { bk, l, s, price: a, ev, gap }; }
+  return top && top.ev >= 0 ? top : null;
+}
 /** What a price pays with a profit boost on it. Only the profit is boosted, not the stake. */
 export const boosted = (d, pct) => 1 + (d - 1) * (1 + pct / 100);
 /**
@@ -183,6 +193,7 @@ export function cuts(b, { books, name = (p) => p.m, skip = () => false } = {}) {
   const out = {}, put = (s, k, w, d) => { const t = ((out[s] ??= {})[k] ??= [0, 0, 0, 0, 0]), u = w ? d - 1 : -1; t[0]++; t[1] += +w; t[2] += 1 / d; t[3] += u; t[4] += u * u; };
   for (const p of b.props) {
     if (typeof p.res !== 'number' || p.res === p.l || p.lv || p.off || p.fe || b.ev[p.e]?.late === 'live') continue;
+    for (const side of [0, 1]) { const g = betterLine(p, side, { books }); if (g && p.res !== g.l) put('lead', `${p.k === 'basketball_nba' ? 'NBA' : 'Other sports'}: better line at a good price`, p.res > g.l === !side, dec(g.price)); }
     for (const side of skip(p) ? [0] : [0, 1]) {
       const v = view(p, { books, side }); if (v.best == null || v.priceEv > 0.15) continue; const d = dec(v.best), w = p.res > p.l === !side, go = (s, k) => put(s, k, w, d);
       const gr = grade(v.priceEv, d, { books: p.nb, news: hold(b, { ...v, p: { ...p, res: null } })?.[0] }); if (gr && gr[0] !== '?') go('grade', gr[0]);
@@ -217,7 +228,7 @@ export function verdict(t) { // a dozen lists are checked every day, so a winner
  */
 export function findings(report, since = LOCKED) {
   const L = {}, G = {}, add = (o, k, t) => { if (t) { o[k] ??= t.map(() => 0); t.forEach((x, i) => (o[k][i] += x)); } }, out = [];
-  for (const [d, r] of Object.entries(report)) { if (d < since) continue; for (const [k, t] of Object.entries(r.sb || {})) add(L, k, t); for (const s of ['race', 'grade', 'gap']) for (const [k, t] of Object.entries(r.cuts?.[s] || {})) add(G, s + '|' + k, t); }
+  for (const [d, r] of Object.entries(report)) { if (d < since) continue; for (const [k, t] of Object.entries(r.sb || {})) add(L, k, t); for (const s of ['race', 'grade', 'gap', 'lead']) for (const [k, t] of Object.entries(r.cuts?.[s] || {})) add(G, s + '|' + k, t); }
   const u = (x) => `${x > 0 ? '+' : ''}${x.toFixed(1)}u`;
   for (const [k, t] of Object.entries(L)) { if (!LISTS[k]) continue; const [w, say] = verdict(t), rec = `${t[5]}-${t[4] - t[5]}, ${u(t[7])}`;
     if (say === 'Making money') out.push([k + '+', 1, `${LISTS[k]}: making money`, `${rec} at 1 unit a bet. It passed the test, so slightly bigger bets are reasonable.`]);

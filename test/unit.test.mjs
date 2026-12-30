@@ -251,6 +251,10 @@ test('grades follow the price, and an A without a boost must be earned', () => {
 test('a better line is measured from the side being bet', () => {
   const g = (m, s, l, main) => Ed.lineGap({ m, s, l, main }); assert.equal(g('spreads', 0, -4.5, -6.5), 2); assert.equal(g('spreads', 1, -4.5, -6.5), -2); assert.equal(g('totals', 1, 145, 143), 2); assert.equal(g('player_points', 0, 22.5, 24.5), 2); assert.equal(g('h2h', 0, 0, 0), 0);
 });
+test('a better line only counts when the odds are still fair', () => {
+  const p = (price) => ({ k: 'basketball_nba', m: 'player_points', l: 24.5, nb: 5, bk: { draftkings: [-110, -110], betmgm: [-110, -110], pinnacle: [-105, -105], bovada: [-110, -110], fanatics: [-110, -110] }, ol: [['fanduel', 23.5, price, -110]] }), o = { books: ['fanduel', 'draftkings'] };
+  assert.equal(Ed.betterLine(p(-110), 0, o)?.gap, 1); assert.equal(Ed.betterLine(p(-160), 0, o), null); assert.equal(Ed.betterLine(p(-110), 1, o), null);
+});
 test('findings stay quiet until something is clear, then say what to do', () => {
   const day = (sb, cuts) => ({ '2027-01-05': { sb, cuts } }), many = (n, m, w) => [n, n * m, n * (m * m + 1e-4), n * 0.6, n, n * w, n * 0.5, n * (2 * w - 1), n];
   assert.deepEqual(Ed.findings(day({ prices: many(60, 0.02, 0.6) })), []); assert.deepEqual(Ed.findings({ '2026-12-28': { sb: { prices: many(900, 0.02, 0.6) } } }), []);
