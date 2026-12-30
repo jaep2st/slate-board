@@ -288,7 +288,7 @@ export const TESTED = ['basketball_nba', 'hockey_nhl'];
 const known = (w) => w.legs.length === 1 && !!w.legs[0].p && TESTED.includes(w.legs[0].k);
 /** The best single for a boost at one book: a kind of bet that was tested on past games first, anything else only if there is none. */
 export const bestBoost = (b, o) => boostPlays({ ...b, lines: [], props: b.props.filter((p) => TESTED.includes(p.k)) }, { ...o, legs: 1 }).plays.find((w) => w.ev >= 0.05) || boostPlays(b, { ...o, legs: 1 }).plays[0];
-export const boostGrade = ({ ev, ...w }) => (ev >= 0.1 && known(w) ? ['A+', 'With a boost'] : ev >= 0.1 ? ['A', 'With a boost, not tested'] : ev >= 0.05 ? ['A', 'With a boost'] : ev > 0 ? ['B', 'With a boost'] : ['D', 'Boost is too small']);
+export const boostGrade = ({ ev, ...w }) => (ev > 0 && w.legs.length > 1 ? ['B', 'Parlay, not proven'] : ev >= 0.1 && known(w) ? ['A+', 'With a boost'] : ev >= 0.1 ? ['A', 'With a boost, not tested'] : ev >= 0.05 ? ['A', 'With a boost'] : ev > 0 ? ['B', 'With a boost'] : ['D', 'Boost is too small']);
 
 /** Things for a bet minus things against it. Null for anything the score was not tested on: long odds, thin history, few books, hurt or benched. */
 export function score(b, v, steps) {
