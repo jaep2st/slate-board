@@ -99,6 +99,8 @@ export function topPlays(b, { books, sig = {}, now = Date.now(), shadow = false 
   for (const x of all) { const w = x.e + (x.p ? x.p.p : x.m); if (who.has(w) || (games[x.e] || 0) >= 2) continue; who.add(w); games[x.e] = (games[x.e] || 0) + 1; out.push(x); }
   return out;
 }
+/** How much easier this number is than the one most books use. Zero for moneylines or the same number, below zero when it is harder. */
+export const lineGap = (x) => (x.m === 'h2h' || x.main == null ? 0 : (x.m === 'spreads') === !x.s ? x.l - x.main : x.main - x.l);
 /** What a price pays with a profit boost on it. Only the profit is boosted, not the stake. */
 export const boosted = (d, pct) => 1 + (d - 1) * (1 + pct / 100);
 /**
@@ -215,7 +217,7 @@ export function verdict(t) { // a dozen lists are checked every day, so a winner
  */
 export function findings(report, since = LOCKED) {
   const L = {}, G = {}, add = (o, k, t) => { if (t) { o[k] ??= t.map(() => 0); t.forEach((x, i) => (o[k][i] += x)); } }, out = [];
-  for (const [d, r] of Object.entries(report)) { if (d < since) continue; for (const [k, t] of Object.entries(r.sb || {})) add(L, k, t); for (const s of ['race', 'grade']) for (const [k, t] of Object.entries(r.cuts?.[s] || {})) add(G, s + '|' + k, t); }
+  for (const [d, r] of Object.entries(report)) { if (d < since) continue; for (const [k, t] of Object.entries(r.sb || {})) add(L, k, t); for (const s of ['race', 'grade', 'gap']) for (const [k, t] of Object.entries(r.cuts?.[s] || {})) add(G, s + '|' + k, t); }
   const u = (x) => `${x > 0 ? '+' : ''}${x.toFixed(1)}u`;
   for (const [k, t] of Object.entries(L)) { if (!LISTS[k]) continue; const [w, say] = verdict(t), rec = `${t[5]}-${t[4] - t[5]}, ${u(t[7])}`;
     if (say === 'Making money') out.push([k + '+', 1, `${LISTS[k]}: making money`, `${rec} at 1 unit a bet. It passed the test, so slightly bigger bets are reasonable.`]);

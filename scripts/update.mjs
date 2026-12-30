@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS, PRIOR_FIRST } from './config.mjs';
 import { view, pickBest, pickLong, pickSteady, hitList, bigList, needles, pickLines, gradeLine, isStrong, gradePlay, dec } from '../site/core.js';
 import { LIVE, price, toScore, gameState, sameGame, readSummary, nowOf, bestLive, bestRule, tallyLive } from '../site/live.js';
-import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList, bestList, score, hold, listTotals, cuts, grade, bestBoost, boosted, boostGrade, findings } from '../site/edge.js';
+import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList, bestList, score, hold, listTotals, cuts, grade, bestBoost, boosted, boostGrade, findings, lineGap } from '../site/edge.js';
 import { oddsNeed, slowdown, etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, absences, missingShare, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
@@ -461,6 +461,12 @@ function lockBoosts() {
 function gradeBoosts(b, out) {
   for (const x of b.bo || []) { const res = b.props.find((p) => p.i === x.i)?.res; if (typeof res !== 'number' || res === x.l) continue; const d = boosted(dec(x.price), x.pct), u = res > x.l === !x.s ? d - 1 : -1, t = ((out.grade ??= {})[x.g + ' with a 30% boost'] ??= [0, 0, 0, 0, 0]); [1, +(u > 0), 1 / d, u, u * u].forEach((y, i) => (t[i] = Math.round((t[i] + y) * 1e3) / 1e3)); }
 }
+/** Best prices picks split by whether the line itself was better, and whether the stats agreed. */
+function gradeGaps(b, out) {
+  for (const x of b.pk || []) { if (x.held || !('gap' in x || 'net' in x || x.id.startsWith('gl:')) || !(x.at >= '2026-12-30T07') || !['win', 'loss'].includes(x.r)) continue;
+    const d = dec(x.price), u = x.r === 'win' ? d - 1 : -1, put = (k) => { const t = ((out.gap ??= {})[k] ??= [0, 0, 0, 0, 0]); [1, +(u > 0), 1 / d, u, u * u].forEach((y, i) => (t[i] = Math.round((t[i] + y) * 1e3) / 1e3)); };
+    put(x.gap > 0 ? 'Better line' : 'Same line, better odds'); if (x.gap > 0 && x.net >= 3) put('Better line and strong stats'); if (!(x.gap > 0) && x.net >= 3) put('Better odds and strong stats'); }
+}
 /** Longshot records: needles at their locked price, and big plays by spot in each sport (top 2, then 3 to 10) at the last price. */
 function gradeLong(b) {
   const o = { nd: [0, 0, 0, 0] }, add = (k, res, l, s, price) => { if (typeof res !== 'number' || res === l) return; const x = (o[k] ||= [0, 0, 0, 0]), w = res > l === !s; x[0]++; x[1] += w ? 1 : 0; x[2] += 1 / decimal(price); x[3] += w ? decimal(price) - 1 : -1; };
@@ -506,7 +512,7 @@ function logPlays(dates) {
     const b = boards[d]; b.pk ||= [];
     if (d >= today) { const have = new Set(b.pk.map((x) => x.id.replace(/:[-\d.]+$/, '') + x.s));
       for (const x of topPlays(b, { books: DEFAULT_BOOKS, sig, now: NOW, shadow: true })) if (NOW - Date.parse(x.at) < H && !have.has(x.id.replace(/:[-\d.]+$/, '') + x.s))
-        b.pk.push({ id: x.id, e: x.e, k: x.k, m: x.m, s: x.s, l: x.l, bk: x.bk, price: x.price, fair: r3(x.fair), ev: r3(x.ev), kind: x.kind, agree: x.agree, ...(x.held ? { held: 1 } : {}), at: iso(NOW) }); }
+        b.pk.push({ id: x.id, e: x.e, k: x.k, m: x.m, s: x.s, l: x.l, bk: x.bk, price: x.price, fair: r3(x.fair), ev: r3(x.ev), kind: x.kind, agree: x.agree, ...(lineGap(x) ? { gap: Math.round(lineGap(x) * 10) / 10 } : {}), ...(x.p ? { net: score(b, view(x.p, { books: DEFAULT_BOOKS, side: x.s }), sig.steps)?.net ?? null } : {}), ...(x.held ? { held: 1 } : {}), at: iso(NOW) }); }
     for (const x of b.pk) {
       const e = b.ev[x.e]; if (!e || !(Date.parse(e.t) <= NOW)) continue;
       if (x.clv === undefined) { const c = closing(b, x, sig.steps); x.clv = c == null ? null : r3(c); }
@@ -570,7 +576,8 @@ function pullPlays() {
 /** Tell his phone when a play from the top of the list is pulled. One message for the lot, four a day at most, 9am to midnight. */
 async function sendPulls() {
   const b = boards[today], al = (state.alerts ||= {}); if (!TOPIC || etClock < 9) return;
-  const xs = [...(b.bp || []), ...(b.cp || [])].filter((x) => x.out && (x.top || x.net >= 5) && !x.told && (!x.bk || DEFAULT_BOOKS.includes(x.bk)) && Date.parse(b.ev[x.e]?.t) > NOW); if (!xs.length) return;
+  const pk = new Set((b.pk || []).map((x) => x.id.replace(/~.*$/, '') + x.s)), xs = [...(b.bp || []), ...(b.cp || [])].filter((x) => x.out && (x.card || pk.has(x.i + x.s)) && // only picks he could have seen on the first screen or his phone
+    !x.told && (!x.bk || DEFAULT_BOOKS.includes(x.bk)) && Date.parse(b.ev[x.e]?.t) > NOW); if (!xs.length) return;
   if (al.pd !== today) { al.pd = today; al.pn = 0; } if (al.pn >= 4) return;
   const text = xs.slice(0, 6).map((x) => { const p = b.props.find((y) => y.i === x.i), m = SPORTS[p.k].markets[p.m]; return `${x.who}, ${m.thr === x.l + 0.5 ? (x.s ? 'no ' : '') + m.label : `${x.s ? 'under' : 'over'} ${x.l} ${m.label}`}\n${x.out[0]}. ${x.out[1]}`; }).concat(xs.length > 6 ? [`And ${xs.length - 6} more on the site.`] : []).join('\n\n');
   if (await post(xs.length === 1 ? 'Pick pulled' : `${xs.length} picks pulled`, text)) { al.pn++; for (const x of xs) x.told = 1; console.log(`Pulled picks sent: ${xs.length}`); } else notes.push('A pulled pick message did not go through.');
@@ -778,7 +785,7 @@ async function main() {
     const b = boards[d];
     if (!b.props.length && !b.lines?.length) continue;
     const sb = d <= today ? scoreboard(b) : null; save(f('boards', d + '.json'), b);
-    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); report[d].hits = gradeHits(b); report[d].strong = gradeStrong(b); report[d].sb = sb; report[d].best3 = gradeStrong(b, b.bp); report[d].pulled = gradeStrong(b, (b.bp || []).filter((x) => x.out)); report[d].longs = gradeLong(b); if (b.props.length) report[d].cuts = cuts(b, { books: DEFAULT_BOOKS, name: (p) => SPORTS[p.k]?.markets[p.m]?.label || p.m, skip: isYes }); if (report[d].cuts) gradeBoosts(b, report[d].cuts); report[d].live = tallyLive(b.lc || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
+    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); report[d].hits = gradeHits(b); report[d].strong = gradeStrong(b); report[d].sb = sb; report[d].best3 = gradeStrong(b, b.bp); report[d].pulled = gradeStrong(b, (b.bp || []).filter((x) => x.out)); report[d].longs = gradeLong(b); if (b.props.length) report[d].cuts = cuts(b, { books: DEFAULT_BOOKS, name: (p) => SPORTS[p.k]?.markets[p.m]?.label || p.m, skip: isYes }); if (report[d].cuts) { gradeBoosts(b, report[d].cuts); gradeGaps(b, report[d].cuts); } report[d].live = tallyLive(b.lc || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
   }
   save(f('report.json'), report);
   Object.assign(sig, judge(report)); save(f('signals.json'), sig);

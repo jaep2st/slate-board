@@ -147,7 +147,7 @@ export function readLines(ev, now, soccer = false) {
   for (const r of rows.values()) {
     if (!r.main.size) continue; const need = r.m === 'h2h' && soccer ? 3 : 2, f = Array(need).fill(0); let w = 0, n = 0;
     for (const [bk, x] of Object.entries(r.bk)) { for (let i = 0; i < need; i++) x[i] ??= null; if (x.slice(0, need).some((p) => p == null)) continue; const q = noVig(x.slice(0, need)), wt = BOOKS[bk].w; q.forEach((p, i) => (f[i] += p * wt)); w += wt; n++; }
-    out.push({ m: r.m, l: r.l, bk: r.bk, mn: r.main.size, f: n ? f.map((x) => Math.round((x / w) * 1e4) / 1e4) : null, nb: n });
+    out.push({ m: r.m, l: r.l, bk: r.bk, mn: r.main.size, mb: [...r.main], f: n ? f.map((x) => Math.round((x / w) * 1e4) / 1e4) : null, nb: n });
   }
   return out.sort((x, y) => (x.m < y.m ? -1 : x.m > y.m ? 1 : y.mn - x.mn));
 }
