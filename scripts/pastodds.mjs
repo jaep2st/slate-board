@@ -21,7 +21,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { SPORTS, DEFAULT_BOOKS } from './config.mjs';
 import { buildIndex, findLog, statValue, readEvent, absences, missingShare, norm, etDate, r3, hitModel, toMinutes } from './lib.mjs';
-import { cuts, RACE, topPlays, closing, boostPlays } from '../site/edge.js';
+import { cuts, RACE, topPlays, closing, boostPlays, grade } from '../site/edge.js';
 import { view, dec } from '../site/core.js';
 
 const PUB = process.env.PUB || 'pub', STORE = process.env.STORE || 'past/odds.bin', secret = () => crypto.createHash('sha256').update('slate-past:' + KEY).digest();
@@ -65,11 +65,14 @@ function follow(early, late) {
 }
 /** The site's own Best prices list, replayed on saved odds. Costs nothing. */
 const LISTS = MODE === 'lists', sigs = () => (sigs.x ??= { steps: JSON.parse(fs.readFileSync(`${PUB}/data/signals.json`)).steps });
+const k0 = (k) => k.split('_')[1];
 function replay(when, ps, close, ev, id, half) {
   const t = Date.parse(ev.t), mins = when === 'early' ? HOURS * 60 : 20, now = t - mins * 6e4, at = new Date(now).toISOString(), P = ps.map((p) => ({ ...p, at })), run = (props) => topPlays({ ev: { [id]: ev }, lines: [], props }, { books: DEFAULT_BOOKS, sig: sigs(), now, shadow: true });
   const C = { ev: { [id]: ev }, props: close.map((p) => ({ ...p, at: new Date(t - 12e5).toISOString() })) };
   const note = (g, x) => { const p = x.p; if (typeof p.res !== 'number') return; const clv = when === 'early' ? closing(C, { id: p.i, e: id, k: p.k, m: p.m, l: x.l, s: x.s, bk: x.bk, price: x.price }, sigs().steps) : null, d = dec(x.price); put(`${when} ${g}`, clv, p.res > x.l === !x.s, p.res === x.l ? 0 : d); };
   for (const x of run(P)) { note('0 THE LIST', x); note('0 THE LIST, half ' + (half + 1), x); note('0 THE LIST, ' + x.k, x); }
+  for (const p of P) { const L = run([p])[0]; for (const side of [0, 1]) { const v = view(p, { books: DEFAULT_BOOKS, side }); if (typeof p.res !== 'number' || p.res === p.l || v.best == null) continue; const d = dec(v.best), on = !!L && L.s === side && L.l === p.l, g = grade(v.priceEv, d, { books: p.nb, list: on }); if (!g) continue; const w = p.res > p.l === !side, band = d < 1.5 ? 'short' : d <= 2.5 ? 'mid' : d <= 4 ? '+150 to +300' : 'long';
+    for (const z of [`GRADE ${g[0]} ${when}`, `GRADE ${g[0]} both`, `GRADE ${g[0]} both, half ${half + 1}`, `GRADE ${g[0]} both, ${band}`, `GRADE ${g[0]} both, ${k0(p.k)}`]) put(z, null, w, d); } }
   for (const p of P) for (const x of run([p])) {
     note('1 every one', x); note('1 every one, half ' + (half + 1), x); note('2 better by ' + (x.ev >= 0.05 ? '5%+' : x.ev >= 0.03 ? '3-5%' : '2-3%'), x); note('3 kind ' + x.kind, x); note('4 ' + (x.s ? 'under' : 'over'), x); note('5 book ' + x.bk, x);
     note('6 sharp books ' + (x.sharp == null ? 'none' : x.sharp >= 0.03 ? 'say 3%+' : 'say 0-3%'), x); note('7 ' + (x.price > 0 ? 'plus money' : 'minus odds'), x); note('8 ' + p.k + ' ' + p.m.slice(7), x); }

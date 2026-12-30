@@ -272,6 +272,19 @@ export function hold(b, v, had) {
 const outNames = (e, t) => { const n = (e.aw?.[t] || []).map((x) => x[0]); return n.length > 4 ? `${n.slice(0, 4).join(', ')} and ${n.length - 4} more` : n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n.at(-1)}` : n[0] || 'Several teammates'; };
 export const tally = (xs) => [xs.filter((x) => x[0] > 0).length, xs.filter((x) => x[0] < 0).length];
 
+/**
+ * A letter for one bet, from its price only, because price is what past games showed matters. ev = how much better than fair the odds are.
+ * No bet without a boost gets an A until the Best prices list has proven itself on the scoreboard. Returns [letter, reason] or null when it can't be judged.
+ */
+export function grade(ev, d, { books = 9, list = false, proven = false, news = null } = {}) {
+  if (news) return ['F', news]; if (ev == null || d == null || books < 4) return null; if (ev > 0.1 || (ev > 0.07 && !list)) return ['?', 'Price looks off, check first'];
+  if (d > 4) return ['F', 'Long odds']; const n = Math.round(-ev * 100);
+  if (ev <= -0.05) return ['F', `${n}% overpriced`]; if (ev <= -0.02) return ['D', `${n}% overpriced`]; if (ev < 0) return ['C', 'Fair price'];
+  return list ? [proven ? 'A' : 'B+', 'Best price'] : ['B', 'Good price'];
+}
+/** The same for a bet with a profit boost on it, where ev is the return after the boost. */
+export const boostGrade = (ev) => (ev >= 0.1 ? ['A+', 'With a boost'] : ev >= 0.05 ? ['A', 'With a boost'] : ev > 0 ? ['B', 'With a boost'] : ['D', 'Boost is too small']);
+
 /** Things for a bet minus things against it. Null for anything the score was not tested on: long odds, thin history, few books, hurt or benched. */
 export function score(b, v, steps) {
   const p = v.p; if (p.off || p.lv || p.fe || p.alt || p.inj || !p.tm || v.best == null || dec(v.best) < 1.5 || dec(v.best) > 2.5 || p.n < 10 || p.f == null || p.nb < 4 || ['bench', 'inactive'].includes(p.lu?.[0]) || hold(b, v)) return null;
