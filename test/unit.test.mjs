@@ -309,3 +309,9 @@ import { hurry } from '../scripts/lib.mjs';
 test('faster checks need a big game close and requests to spare', () => {
   assert.equal(hurry([40], 360, 464), true); assert.equal(hurry([40], 360, 415), false); assert.equal(hurry([90, -5], 100, 900), false); assert.equal(hurry([], 0, 1000), false);
 });
+
+test('a neutral-site game listed twice is kept once, and real names in brackets survive', () => {
+  const r = (id, h, a, t, n) => ({ id, home_team: h, away_team: a, commence_time: t, bookmakers: Array(n).fill({}) }), x = L.dropTwins([r(2, 'Utah Mammoth (Netural Venue)', 'Colorado Avalanche', '2026-12-31T23:08:00Z', 1), r(1, 'Utah Mammoth', 'Colorado Avalanche', '2026-12-31T23:00:00Z', 9), r(3, 'Miami (OH)', 'Miami', '2026-12-31T23:00:00Z', 2)]);
+  assert.deepEqual(x.gone, ['2']); assert.equal(x.kept.length, 2); assert.equal(L.plainTeam('Miami (OH)'), 'Miami (OH)');
+  assert.equal(L.dropTwins([r(1, 'A', 'B', '2026-07-01T17:00:00Z', 5), r(2, 'A', 'B', '2026-07-01T23:00:00Z', 5)], 1.5).gone.length, 0);
+});

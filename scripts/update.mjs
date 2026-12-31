@@ -7,7 +7,7 @@ import { view, pickBest, pickLong, pickSteady, hitList, bigList, needles, pickLi
 import { LIVE, price, toScore, gameState, sameGame, readSummary, nowOf, bestLive, bestRule, tallyLive } from '../site/live.js';
 import { gradeLeads, gradeLab, judgeRules, newRules, labKey, bets as factBets } from './scan.mjs';
 import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList, bestList, score, hold, listTotals, cuts, grade, bestBoost, boosted, boostGrade, findings, lineGap, bigSwing, boostPair, pairResult, firstLead, misLong } from '../site/edge.js';
-import { oddsNeed, slowdown, hurry, etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, absences, missingShare, learn, norm, decimal, r3 } from './lib.mjs';
+import { oddsNeed, slowdown, hurry, dropTwins, etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, absences, missingShare, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
 const BASE = process.env.PROPLINE_BASE || 'https://api.prop-line.com/v1';
@@ -107,6 +107,7 @@ function slowSince(k, now, last) {
 }
 const lagging = {}, ages = {};
 const freshL = {}; // sport -> Map(event id -> game lines)
+const twins = {}; // sport -> ids of games the feed lists a second time
 const fresh = {}; // sport -> Map(event id -> rows)
 async function refreshOdds(k, s) {
   const up = events(k).filter((e) => { const t = Date.parse(e.t); return t > NOW && etDate(t) <= addDays(today, 1); });
@@ -127,6 +128,7 @@ async function refreshOdds(k, s) {
   let rows;
   try { rows = list(await api(`/sports/${k}/odds`, params)); }
   catch (e) { if (e.status === 400 || e.status === 422) rows = list(await api(`/sports/${k}/odds`, { markets: params.markets })); else throw e; }
+  const tw = dropTwins(rows, k === 'baseball_mlb' ? 1.5 : 8); rows = tw.kept; twins[k] = tw.gone; if (tw.gone.length) console.log(`Listed twice, second copy dropped: ${k} ${tw.gone.join(' ')}`);
   fresh[k] = new Map(); freshL[k] = new Map();
   const d = loadDb(k);
   for (const ev of rows) {
@@ -391,6 +393,7 @@ function buildBoards(active) {
   for (const d of dates) { const b = loadBoard(d); b.props = b.props.filter((p) => !notPlayer(p.p)); }
   for (const k of active) {
     const ix = buildIndex(events(k), SPORTS[k]);
+    for (const id of twins[k] || []) for (const d of dates) { const key = `${k}:${id}`, b = boards[d]; if (!b.ev[key] || b.ev[key].st) continue; delete b.ev[key]; b.props = b.props.filter((p) => p.e !== key); b.lines = (b.lines || []).filter((x) => x.e !== key); }
     for (const [id, rows] of fresh[k] || []) {
       const e = ix.byId.get(id) || loadDb(k).ev[id], date = etDate(e.t), key = `${k}:${id}`;
       for (const d of dates) if (d !== date && boards[d].ev[key]) { delete boards[d].ev[key]; boards[d].props = boards[d].props.filter((p) => p.e !== key); } // game moved

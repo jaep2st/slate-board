@@ -305,11 +305,19 @@ export function findLog(ix, pid, name, ev) {
 }
 export const r3 = (x) => (x == null ? null : Math.round(x * 1e4) / 1e4);
 
+/** The feed sometimes lists a neutral-site game twice, once as "Utah Mammoth (Neutral Venue)". Drop only that kind of note, since "Miami (OH)" is a real name. */
+export const plainTeam = (n) => (n || '').replace(/\s*\([^)]*\b(venue|site|neutral)\b[^)]*\)/i, '');
+/** Splits one sport's odds rows into the games to keep and the ids of second copies. The copy with the most books stays. */
+export function dropTwins(rows, gapHours = 8) {
+  const key = (r) => [plainTeam(r.home_team), plainTeam(r.away_team)].sort().join('|'), kept = [], gone = [];
+  for (const r of [...rows].sort((x, y) => (y.bookmakers?.length || 0) - (x.bookmakers?.length || 0))) { const t = Date.parse(r.commence_time); if (kept.some((x) => key(x) === key(r) && Math.abs(Date.parse(x.commence_time) - t) < gapHours * 36e5)) gone.push(String(r.id)); else kept.push(r); }
+  return { kept, gone };
+}
 /** One name per team, however the feed spells it, and one entry per game. */
 export function unify(d, k, now, listed = () => false) {
   const ev = Object.values(d.ev); d.nm ||= {};
   for (const e of ev) for (const [n, key] of [[e.h, e.hk], [e.a, e.ak]]) if (key && n && n.length > (d.nm[key] || '').length) d.nm[key] = n;
-  for (const e of ev) { if (e.hk) e.h = d.nm[e.hk]; if (e.ak) e.a = d.nm[e.ak]; delete e.dup; }
+  for (const e of ev) { e.h = plainTeam(e.h); e.a = plainTeam(e.a); if (e.hk) e.h = d.nm[e.hk]; if (e.ak) e.a = d.nm[e.ak]; delete e.dup; }
   const gap = (k === 'baseball_mlb' ? 1.5 : 8) * 36e5, groups = new Map();
   const worth = (e) => (e.p ? 4 : 0) + (listed(e.id) ? 2 : 0) + (e.es ? 1 : 0);
   for (const e of ev.filter((e) => Date.parse(e.t) < now).sort((x, y) => worth(y) - worth(x))) {
