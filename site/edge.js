@@ -147,6 +147,11 @@ export function boostPlays(b, { book, pct, legs = 1, sport = 'all', lo = 2, hi =
   for (const w of all) { if (w.legs.filter((x) => used.has(x.id)).length > (legs === 1 ? 0 : Math.floor(legs / 3))) continue; w.legs.forEach((x) => used.add(x.id)); out.push(w); if (out.length >= (legs === 1 ? 5 : 3)) break; }
   return { plays: out, games: new Set(L.map((x) => x.e)).size };
 }
+/** Paper test, fixed Dec 31: first basket, first goal and first touchdown bets on players who have scored first at least 1.5 times as often this season as the books' fair chance says. Found on Dec 26 to 30, so only later games count. */
+export function firstLead(b, books) {
+  return b.props.flatMap((p) => { if (!/first_basket|first_goal$|1st_td/.test(p.m) || p.off || !p.f) return []; const n = p.sn ? p.sn[0] + p.sn[1] : 0; if (n < 10 || p.sn[0] / n < 1.5 * p.f) return [];
+    const o = books.filter((k) => p.bk[k]?.[0] != null).map((k) => [k, p.bk[k][0]]).sort((x, y) => dec(y[1]) - dec(x[1]))[0]; return o ? [{ id: p.i, p, bk: o[0], price: o[1] }] : []; });
+}
 /** One two-leg parlay a day at +400 to +2500, legs from different games, best of his books. Three and four legs went 3 for 58 and 0 for 50 on past nights, so two is the limit. */
 export const bigSwing = (b, { books, ...o }) => bestPair(b, books, { ...o, pct: 0, lo: 5, hi: 26 });
 /** The same idea with a 30% boost at +100 to +500, kept as a paper test beside the single boosts. */
@@ -172,7 +177,7 @@ export function tallyPlays(list) {
 /** Pick rules are frozen from this day, so every list's record from here on is a fair test. */
 export const LOCKED = '2026-12-30';
 /** The lists on the scoreboard. Each is judged on every pick it showed, at the price when it first showed. */
-export const LISTS = { prices: 'Best prices', best: 'Best by stats', strong: 'Strong plays', both: 'On both lists', steady: 'Steady', value: 'Value', hits: 'Hit rates', needles: 'Needles', big: 'Big plays', lines: 'Game lines', card: 'Daily phone picks', live: 'Live calls', swing: 'Big swing', duo: 'Two-leg boosts' };
+export const LISTS = { prices: 'Best prices', best: 'Best by stats', strong: 'Strong plays', both: 'On both lists', steady: 'Steady', value: 'Value', hits: 'Hit rates', needles: 'Needles', big: 'Big plays', lines: 'Game lines', card: 'Daily phone picks', live: 'Live calls', swing: 'Big swing', duo: 'Two-leg boosts', first: 'First scorer test' };
 /** Totals for one list: [checked at the close, sum, sum of squares, beat it, graded, won, break-even wins, profit, profit squared]. */
 export function listTotals(xs) {
   const t = [0, 0, 0, 0, 0, 0, 0, 0, 0]; for (const x of xs) { if (x.clv != null) { t[0]++; t[1] += x.clv; t[2] += x.clv ** 2; if (x.clv > 0) t[3]++; } if (x.r === 'win' || x.r === 'loss') { const w = x.r === 'win', u = w ? dec(x.price) - 1 : -1; t[4]++; t[5] += +w; t[6] += 1 / dec(x.price); t[7] += u; t[8] += u * u; } } return t;

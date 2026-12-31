@@ -649,7 +649,7 @@ const plain4 = (x) => { if (!x?.[0]) return null; const [n, w, need, p] = x, l =
 const boostRec = (r) => Object.entries(r.cuts?.grade || {}).filter(([k]) => /boost/.test(k)).reduce((a, [, [n, w, need, p]]) => plus(a, [n, w, need, p]), null);
 function listSums(keep) {
   const o = {}; for (const [d, r] of Object.entries(report)) if (keep(d)) { const L = r.longs || {}, H = r.hits || {};
-    for (const [k, t] of Object.entries({ ...r.sb, big: plain4(plus(L.t10, L.t5)), lines: plain4(r.lines), card: plain4(r.card), live: plain4(plus(...Object.values(r.live || {}))), pulled: plain4(r.pulled), boost: plain4(boostRec(r)), swing: plain4(r.swing), duo: plain4(r.duo), hitsany: plain4(H.any), hitsplus: plain4(H.plus), t10: plain4(L.t10), t5: plain4(L.t5), r10: plain4(L.r10), r5: plain4(L.r5) })) { if (!t) continue; o[k] ??= Array(9).fill(0); t.forEach((x, i) => (o[k][i] += x)); } }
+    for (const [k, t] of Object.entries({ ...r.sb, big: plain4(plus(L.t10, L.t5)), lines: plain4(r.lines), card: plain4(r.card), live: plain4(plus(...Object.values(r.live || {}))), pulled: plain4(r.pulled), boost: plain4(boostRec(r)), swing: plain4(r.swing), duo: plain4(r.duo), first: plain4(r.first), hitsany: plain4(H.any), hitsplus: plain4(H.plus), t10: plain4(L.t10), t5: plain4(L.t5), r10: plain4(L.r10), r5: plain4(L.r5) })) { if (!t) continue; o[k] ??= Array(9).fill(0); t.forEach((x, i) => (o[k][i] += x)); } }
   return o;
 }
 const findCard = ({ w, t, x }) => `<button class="recb find ${w > 0 ? 'up' : 'down'}" data-act="score"><b>${esc(t)}</b><span>${esc(x)}</span></button>`;

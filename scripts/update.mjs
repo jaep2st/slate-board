@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS, PRIOR_FIRST } from './config.mjs';
 import { view, pickBest, pickLong, pickSteady, hitList, bigList, needles, pickLines, gradeLine, isStrong, gradePlay, dec } from '../site/core.js';
 import { LIVE, price, toScore, gameState, sameGame, readSummary, nowOf, bestLive, bestRule, tallyLive } from '../site/live.js';
-import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList, bestList, score, hold, listTotals, cuts, grade, bestBoost, boosted, boostGrade, findings, lineGap, bigSwing, boostPair, pairResult } from '../site/edge.js';
+import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList, bestList, score, hold, listTotals, cuts, grade, bestBoost, boosted, boostGrade, findings, lineGap, bigSwing, boostPair, pairResult, firstLead } from '../site/edge.js';
 import { oddsNeed, slowdown, etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, absences, missingShare, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
@@ -470,6 +470,7 @@ function lockSwing() {
   for (const [k, fn] of [['sw', bigSwing], ['du', boostPair]]) { if (b[k]) continue; const w = fn({ ...b, lines: [] }, { books: DEFAULT_BOOKS, sig, now: NOW }); if (w) b[k] = { at: new Date(NOW).toISOString(), bk: w.bk, d: w.d, pay: w.pay, chance: Math.round(w.chance * 1e4) / 1e4, ev: Math.round(w.ev * 1e4) / 1e4, legs: w.legs.map((x) => ({ i: x.id, e: x.e, k: x.k, m: x.m, who: x.p.p, s: x.s, l: x.l, price: x.price })) }; }
 }
 const gradePair = (b, w) => { const r = w ? pairResult(b, w) : 0; return r ? [1, +(r > 0), Math.round(1e4 / w.pay) / 1e4, r > 0 ? Math.round((w.pay - 1) * 1e3) / 1e3 : -1] : null; };
+const gradeFirst = (b) => { const t = [0, 0, 0, 0]; for (const x of firstLead(b, DEFAULT_BOOKS)) { if (typeof x.p.res !== 'number') continue; const o = dec(x.price), w = x.p.res > x.p.l; [1, +w, 1 / o, w ? o - 1 : -1].forEach((v, i) => (t[i] = Math.round((t[i] + v) * 1e3) / 1e3)); } return t[0] ? t : null; };
 function gradeBoosts(b, out) {
   for (const x of b.bo || []) { const res = b.props.find((p) => p.i === x.i)?.res; if (typeof res !== 'number' || res === x.l) continue; const d = boosted(dec(x.price), x.pct), u = res > x.l === !x.s ? d - 1 : -1, t = ((out.grade ??= {})[x.g + ' with a 30% boost'] ??= [0, 0, 0, 0, 0]); [1, +(u > 0), 1 / d, u, u * u].forEach((y, i) => (t[i] = Math.round((t[i] + y) * 1e3) / 1e3)); }
 }
@@ -797,7 +798,7 @@ async function main() {
     const b = boards[d];
     if (!b.props.length && !b.lines?.length) continue;
     const sb = d <= today ? scoreboard(b) : null; save(f('boards', d + '.json'), b);
-    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); report[d].hits = gradeHits(b); report[d].strong = gradeStrong(b); report[d].sb = sb; report[d].best3 = gradeStrong(b, b.bp); report[d].pulled = gradeStrong(b, (b.bp || []).filter((x) => x.out)); report[d].longs = gradeLong(b); if (b.props.length) report[d].cuts = cuts(b, { books: DEFAULT_BOOKS, name: (p) => SPORTS[p.k]?.markets[p.m]?.label || p.m, skip: isYes }); if (report[d].cuts) { gradeBoosts(b, report[d].cuts); gradeGaps(b, report[d].cuts); } report[d].swing = gradePair(b, b.sw); report[d].duo = gradePair(b, b.du); report[d].live = tallyLive(b.lc || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
+    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); report[d].hits = gradeHits(b); report[d].strong = gradeStrong(b); report[d].sb = sb; report[d].best3 = gradeStrong(b, b.bp); report[d].pulled = gradeStrong(b, (b.bp || []).filter((x) => x.out)); report[d].longs = gradeLong(b); if (b.props.length) report[d].cuts = cuts(b, { books: DEFAULT_BOOKS, name: (p) => SPORTS[p.k]?.markets[p.m]?.label || p.m, skip: isYes }); if (report[d].cuts) { gradeBoosts(b, report[d].cuts); gradeGaps(b, report[d].cuts); } report[d].swing = gradePair(b, b.sw); report[d].duo = gradePair(b, b.du); report[d].first = d >= '2026-12-31' ? gradeFirst(b) : null; report[d].live = tallyLive(b.lc || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
   }
   save(f('report.json'), report);
   Object.assign(sig, judge(report)); save(f('signals.json'), sig);

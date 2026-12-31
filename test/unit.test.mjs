@@ -274,3 +274,8 @@ test('the daily swing is two legs from different games, and one lost or void leg
   assert.equal(Ed.pairResult(b, L2(['a', 4.5, 0], ['c', 2.5, 0])), 0); assert.equal(Ed.pairResult(b, L2(['a', 4.5, 0], ['d', 3, 0])), 0);
   assert.equal(Ed.bigSwing({ ev: {}, props: [], lines: [] }, { books: ['fanduel'], sig: {} }), null);
 });
+
+test('the first scorer test needs ten games and a season rate 1.5 times the fair chance', () => {
+  const p = (x) => ({ i: 'a', m: 'player_first_basket', l: 0.5, nb: 3, f: 0.1, sn: [5, 25], bk: { fanduel: [700, null], draftkings: [800, null], hardrock: [900, null] }, ...x }), go = (x) => Ed.firstLead({ props: [p(x)] }, ['fanduel', 'draftkings']);
+  assert.equal(go({})[0].price, 800); assert.equal(go({ sn: [4, 26] }).length, 0); assert.equal(go({ sn: [2, 6] }).length, 0); assert.equal(go({ m: 'player_points' }).length, 0);
+});
