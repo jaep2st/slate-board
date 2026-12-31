@@ -1,4 +1,4 @@
-import { LIVE, toScore, price, gameState, sameGame, readSummary, warnings, plain, nowOf, lineToTake, inPlay, livePlay, bestLive, bestRule } from './live.js';
+import { LIVE, toScore, price, gameState, sameGame, readSummary, warnings, plain, nowOf, lineToTake, inPlay, livePlay, bestLive, bestRule, findPlayer } from './live.js';
 import { dec, view as mkView, pickBest, pickLong, pickSteady, hitList, bigList, needles, fairPrice, isStrong, gradePlay, lineView, goodLine, pickLines, gradeLine, DEFAULTS } from './core.js';
 import { intel, tally, strongPlay, strongList, bestList, score as betScore, hold, LISTS, LOCKED, verdict as listVerdict, groupSay, RACE, topPlays, boostPlays, KIND, RULES, market, quotes, grade, boostGrade, TESTED, findings, boosted, lineGap, pairResult, tagBet, LEADS, firstLead, groupNow, misLong, longFor } from './edge.js';
 const $ = (q) => document.querySelector(q), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt()};`);
@@ -654,12 +654,31 @@ async function settle() {
 }
 const clv = (b) => (b.boost ? null : (b.cl === b.line || b.cx) && b.cf != null ? b.cf * dec(b.price) - 1 : null), profit = (b) => (b.r === 'win' ? b.units * (b.short ?? dec(b.price) - 1) : b.r === 'loss' ? -b.units : 0);
 const rec = (x) => { const p = x.reduce((s, b) => s + profit(b), 0), w = x.filter((b) => b.r === 'win').length; return `${w}-${x.length - w}, ${p > 0 ? '+' : ''}${p.toFixed(2)}u`; };
+/* Where each bet stands: not started, live with his stat so far, or over and waiting to be graded. */
+const evId = (id) => String(id).split(':').slice(0, 2).join(':'), betParts = (b) => (b.legs ? b.legs.map((x) => ({ id: x.i, e: evId(x.i), s: x.s, l: x.l, m: String(x.i).split(':').find((y) => /^(player|goalie)_/.test(y)), who: x.t.split(', ')[0], t: x.t })) : [{ id: b.id, e: b.e || evId(b.id), s: b.side, l: b.line, m: b.m, who: b.player, gl: b.gl }]);
+const betGames = () => bets.filter((b) => !b.done && b.date === etNow()).flatMap((b) => betParts(b).map((x) => x.e));
+function betState(date, x) {
+  const bd = boards[date], e = bd?.ev[x.e], g = date === etNow() ? LV.games[x.e] : null; if (!e) return { o: 1, t: 9e15, head: date === etNow() ? 'Waiting for the schedule' : 'Waiting for the result' };
+  const t = Date.parse(e.t), p = every(bd).find((y) => y.i === x.id), k = e.k, mt = LIVE[k]?.m[x.m], over = e.st || g?.state === 'post' || (!g && Date.now() - t > 5 * 36e5), on = !over && (g ? g.state === 'in' : begun(e)), out = { o: over ? 2 : on ? 0 : 1, t, e, game: game(e) };
+  const day = new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) === etNow() ? '' : new Date(t).toLocaleDateString([], { weekday: 'short' }) + ' ', mins = (t - Date.now()) / 6e4;
+  if (!over && !on) return { ...out, head: `Starts ${day}${new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`, sub: mins < 0 ? 'About to start' : mins < 90 ? `In ${Math.max(1, Math.round(mins))} min` : '' };
+  const sc = g ? `${g.away.a} ${g.away.s}, ${g.home.a} ${g.home.s}` : '', box = LV.box[x.e], who = box && mt && findPlayer(box, p || { p: x.who }), done = over && (!g || box?.game.state === 'post');
+  out.head = over ? 'Final' : g ? `Live, ${clock(g)}` : 'Started'; out.sub = sc;
+  if (typeof p?.res === 'number') out.cur = p.res; else if (who && mt) out.cur = mt[0](who.s);
+  if (out.cur != null && !x.gl) { const c = out.cur, past = c > x.l; out.w = past ? (x.s ? -1 : 1) : done ? (c === x.l ? 0 : x.s ? 1 : -1) : 0; out.say = `<b class="num">${c}</b> ${done ? 'final' : 'so far'}. ${out.w ? (out.w > 0 ? (done ? 'Won' : 'Already hit') : done ? 'Lost' : 'Already lost') : done ? 'Push' : x.s ? `Loses at ${Math.floor(x.l) + 1}` : `Needs ${Math.floor(x.l) + 1}`}`; }
+  else if (over) out.say = 'Waiting for the result';
+  else if (box && mt && !who) out.say = 'No stats yet';
+  return out;
+}
 function drawBets() {
   const g = bets.filter((b) => b.r === 'win' || b.r === 'loss'), pl = g.reduce((s, b) => s + profit(b), 0), lv = g.filter((b) => b.live), c = bets.map(clv).filter((x) => x != null), w = g.filter((b) => b.r === 'win').length;
-  const one = ([b, i]) => { const v = clv(b); return `<div class="card pick"><div class="head"><span><span class="name">${esc(b.player)}</span></span><span></span><span class="odds"><b class="num">${am(b.price)}</b></span></div><p style="font-weight:600">${b.legs ? b.legs.map((g) => esc(g.t)).join('<br>') : esc(b.gl ? b.t : pickText(b.m, b.k, b.side, b.line))}</p><p class="dim sm">${b.date} · ${b.units}u (${usd(b.units)})${b.boost ? ` · ${b.boost}% boost` : ''}${b.book ? ' · ' + esc(meta.books[b.book]) : ''}</p>${!b.done && betNews(b) ? `<p class="warnbox"><b>${esc(betNews(b)[0])}</b>${esc(betNews(b)[1])}</p>` : ''}<span class="tag ${b.r === 'win' ? 'g' : b.r === 'loss' ? 'r' : ''}">${{ win: 'Won', loss: 'Lost', push: 'Push', dnp: 'Void' }[b.r] || 'Open'}${typeof b.res === 'number' ? ', finished with ' + b.res : ''}</span>${b.live ? `<span class="tag">Live, ${esc(b.live)}</span>` : ''}${v != null ? `<span class="tag">CLV ${sg(v)}</span>` : b.cl != null && b.cl !== b.line ? `<span class="tag">Closed at ${b.gl && b.m === 'spreads' ? pts(sideLine('spreads', b.cl, b.side)) : b.cl}</span>` : ''}<button class="tag" data-del="${i}">Remove</button></div>`; };
+  const one = ([b, i]) => { const v = clv(b); return `<div class="card pick"><div class="head"><span><span class="name">${esc(b.player)}</span></span><span></span><span class="odds"><b class="num">${am(b.price)}</b></span></div>${b.legs && !b.done ? '' : `<p style="font-weight:600">${b.legs ? b.legs.map((g) => esc(g.t)).join('<br>') : esc(b.gl ? b.t : pickText(b.m, b.k, b.side, b.line))}</p>`}${b.done ? '' : stand(b)}<p class="dim sm">${b.done ? new Date(b.date + 'T12:00').toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' · ' : ''}${usd(b.units)}${b.boost ? ` · ${b.boost}% boost` : ''}${b.book ? ' · ' + esc(meta.books[b.book]) : ''}</p>${!b.done && betNews(b) ? `<p class="warnbox"><b>${esc(betNews(b)[0])}</b>${esc(betNews(b)[1])}</p>` : ''}${b.done ? `<span class="tag ${b.r === 'win' ? 'g' : b.r === 'loss' ? 'r' : ''}">${{ win: 'Won', loss: 'Lost', push: 'Push', dnp: 'Void' }[b.r]}${typeof b.res === 'number' ? ', finished with ' + b.res : ''}</span>` : ''}${b.live ? `<span class="tag">Live, ${esc(b.live)}</span>` : ''}${v != null ? `<span class="tag">CLV ${sg(v)}</span>` : b.cl != null && b.cl !== b.line ? `<span class="tag">Closed at ${b.gl && b.m === 'spreads' ? pts(sideLine('spreads', b.cl, b.side)) : b.cl}</span>` : ''}<button class="tag" data-del="${i}">Remove</button></div>`; };
+  const line = (b, x) => { const s = betState(b.date, x), c = s.w > 0 ? 'go' : s.w < 0 ? 'no' : ''; return `<div class="st ${s.o === 0 ? 'on' : ''}">${x.t ? `<b class="stl">${esc(x.t)}</b>` : ''}<span class="sth">${s.o === 0 ? '<i class="dot"></i>' : ''}<b>${esc(s.head)}</b>${s.sub ? ` · ${esc(s.sub)}` : ''}</span>${s.game && !(s.sub && s.o !== 1) ? `<span class="dim">${esc(s.game)}</span>` : ''}${s.say ? `<span class="${c}">${s.say}</span>` : ''}</div>`; }, stand = (b) => betParts(b).map((x) => line(b, x)).join('');
+  const rank = (b) => { const ss = betParts(b).map((x) => betState(b.date, x)); return ss.some((s) => s.o === 0) ? 0 : ss.every((s) => s.o === 2) ? 2 : ss.some((s) => s.o === 2) ? 0 : 1; }, first = (b) => Math.min(...betParts(b).map((x) => betState(b.date, x)).filter((s) => s.o === 1).map((s) => s.t), 9e15);
   const xs = bets.map((b, i) => [b, i]).sort((x, y) => y[0].at - x[0].at), op = xs.filter(([b]) => !b.done), dn = xs.filter(([b]) => b.done);
-  $('#main').innerHTML = `<div class="card stats"><div><b class="num">${w}-${g.length - w}</b>Record</div><div><b class="num ${pl >= 0 ? 'go' : 'no'}">${pl > 0 ? '+' : ''}${pl.toFixed(2)}u</b>Profit${pl ? ` (${pl < 0 ? '-' : ''}${usd(Math.abs(pl))})` : ''}</div><div><b class="num">${c.length ? sg(c.reduce((a, b) => a + b, 0) / c.length) : '–'}</b>Average CLV</div></div>${lv.length ? `<p class="dim sm" style="margin-bottom:12px">Pregame: ${rec(g.filter((b) => !b.live))}. Live: ${rec(lv)}.</p>` : ''}${!bets.length ? empty('No bets yet', 'Open any pick and tap Add to My bets. It grades itself after the game.') : ''}${op.length ? '<h2>Open</h2>' + op.map(one).join('') : ''}${dn.length ? '<h2>Settled</h2>' + dn.map(one).join('') : ''}
+  $('#main').innerHTML = `<div class="card stats"><div><b class="num">${w}-${g.length - w}</b>Record</div><div><b class="num ${pl >= 0 ? 'go' : 'no'}">${pl > 0 ? '+' : ''}${pl.toFixed(2)}u</b>Profit${pl ? ` (${pl < 0 ? '-' : ''}${usd(Math.abs(pl))})` : ''}</div><div><b class="num">${c.length ? sg(c.reduce((a, b) => a + b, 0) / c.length) : '–'}</b>Average CLV</div></div>${lv.length ? `<p class="dim sm" style="margin-bottom:12px">Pregame: ${rec(g.filter((b) => !b.live))}. Live: ${rec(lv)}.</p>` : ''}${!bets.length ? empty('No bets yet', 'Open any pick and tap Add to My bets. It grades itself after the game.') : ''}${[[0, 'Live now'], [1, 'Coming up'], [2, 'Waiting to be graded']].map(([r, t]) => { const ys = op.filter(([b]) => rank(b) === r).sort((x, y) => first(x[0]) - first(y[0])); return ys.length ? `<div class="ghead"><h2>${t}</h2><span class="dim sm">${ys.length} bet${ys.length > 1 ? 's' : ''}, ${usd(ys.reduce((a, [b]) => a + b.units, 0))}</span></div>${ys.map(one).join('')}` : ''; }).join('')}${dn.length ? '<h2>Settled</h2>' + dn.map(one).join('') : ''}
   ${bets.length ? '<p class="dim sm">CLV compares your odds with the fair price at the last check before the game. Staying above zero over many bets is the best sign you are beating the market.</p>' : ''}<h2>Backup</h2><p class="dim sm">Bets are saved only in this browser.</p><button class="btn alt" data-act="backup">Copy backup</button><textarea id="restore" rows="2" aria-label="Paste a backup" placeholder="Paste a backup" style="margin-top:12px"></textarea><button class="btn alt" data-act="restore">Restore</button>`;
+  if (op.length && Date.now() - LV.at > 20e3) setTimeout(() => pollLive(true), 50); // scores and stats keep themselves up to date while this is open
 }
 
 function earlyTable() {
@@ -792,7 +811,7 @@ const liveUsed = () => bets.filter((b) => b.live && b.date === etNow()).reduce((
 
 async function pollLive(now) {
   clearTimeout(pollLive.t);
-  if (tab !== 'live' || document.hidden || !meta) return;
+  if (!['live', 'bets'].includes(tab) || document.hidden || !meta) return;
   if (!now && Date.now() - LV.at < 12e3) { pollLive.t = setTimeout(pollLive, 12e3); return; }
   LV.at = Date.now();
   const grab = async (u) => { const r = await fetch(ESPN + u, { signal: AbortSignal.timeout(12e3) }); if (!r.ok) throw new Error(r.status); return r.json(); };
@@ -805,12 +824,13 @@ async function pollLive(now) {
     }));
     const first = !LV.ok; if (first) { LV.ok = Date.now(); if (tab === 'live' && !$('#sheet').open) drawLive(); }
     const due = (e) => e && LV.games[e] && LV.games[e].state !== 'pre' && !(LV.games[e].state === 'post' && LV.box[e]?.game.state === 'post');
-    const must = [...new Set([LV.game, LV.pick, ...(liveTab() === 'now' ? [...LV.rows.values()].slice(0, 3).map((x) => x.v.p.e) : []), LV.form?.p.e, ...openLiveBets().map((b) => every(LB()).find((p) => p.i === b.id)?.e), ...(liveTab() === 'track' ? livePicks().map((v) => v.p.e) : [])])].filter(due);
-    const rest = liveTab() === 'now' ? evs.map(([e]) => e).filter((e) => due(e) && LV.games[e].state === 'in' && !isOff(e, LB().ev[e]) && !must.includes(e)).sort((x, y) => (LV.boxAt[x] || 0) - (LV.boxAt[y] || 0)) : [], fresh = rest.filter((e) => !LV.boxAt[e]).length;
+    const must = [...new Set(tab === 'bets' ? betGames() : [LV.game, LV.pick, ...(liveTab() === 'now' ? [...LV.rows.values()].slice(0, 3).map((x) => x.v.p.e) : []), LV.form?.p.e, ...openLiveBets().map((b) => every(LB()).find((p) => p.i === b.id)?.e), ...(liveTab() === 'track' ? livePicks().map((v) => v.p.e) : [])])].filter(due);
+    const rest = tab === 'live' && liveTab() === 'now' ? evs.map(([e]) => e).filter((e) => due(e) && LV.games[e].state === 'in' && !isOff(e, LB().ev[e]) && !must.includes(e)).sort((x, y) => (LV.boxAt[x] || 0) - (LV.boxAt[y] || 0)) : [], fresh = rest.filter((e) => !LV.boxAt[e]).length;
     const got = await Promise.allSettled([...must, ...rest.slice(0, Math.max(3, fresh))].slice(0, 14).map(async (e) => { const k = LB().ev[e].k, b = readSummary(k, await grab(`${LIVE[k].path}/summary?event=${LV.games[e].id}`)); if (b) { LV.box[e] = b; LV.boxAt[e] = Date.now(); } }));
     if (got.length && got.every((x) => x.status === 'rejected')) throw got[0].reason;
     LV.err = 0; LV.ok = Date.now();
   } catch (x) { LV.err++; console.warn('Live update failed', x); }
+  if (tab === 'bets' && !$('#sheet').open && !['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName)) { const y = scrollY; drawBets(); scrollTo(0, y); }
   if (tab === 'live') { if ($('#sheet').open && LV.form) showCheck(); else if (document.activeElement?.id === 'lq') drawLiveRows(); else drawLive(); }
   clearTimeout(pollLive.t); pollLive.t = setTimeout(pollLive, 25e3);
 }
@@ -1292,7 +1312,7 @@ setInterval(async () => {
   if (document.hidden || !meta || !['best', 'props'].includes(tab) || $('#sheet').open || $('#filters').open || document.activeElement?.tagName === 'INPUT' || Date.now() - Date.parse(meta.updated) < 9 * 6e4) return;
   try { const m = await get('meta.json'); if (m.updated === meta.updated) return; const y = scrollY; await load(); scrollTo(0, y); } catch {}
 }, 9e4);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshApp(); if ($('#sheet').open && tab !== 'live' && meta && sheet?.p && !sheet.top && Date.now() - Date.parse(meta.updated) > 6 * 6e4) freshen(); } if (tab === 'live') { if (!document.hidden) pollLive(true); return; } if (document.hidden || !day || $('#sheet').open || tab === 'more') return; if (day !== etNow()) { date = null; load(); } else if (!meta || Date.now() - Date.parse(meta.updated) > 18e5) load(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshApp(); if ($('#sheet').open && tab !== 'live' && meta && sheet?.p && !sheet.top && Date.now() - Date.parse(meta.updated) > 6 * 6e4) freshen(); } if (tab === 'live' || tab === 'bets') { if (!document.hidden) pollLive(true); if (tab === 'live') return; } if (document.hidden || !day || $('#sheet').open || tab === 'more') return; if (day !== etNow()) { date = null; load(); } else if (!meta || Date.now() - Date.parse(meta.updated) > 18e5) load(); });
 for (const g in cfg.offG) if (Date.now() - cfg.offG[g] > 6048e5) delete cfg.offG[g]; // forget old games after a week
 try { tab = sessionStorage.getItem('tab') || tab; sessionStorage.removeItem('tab'); } catch {}
 refreshApp();

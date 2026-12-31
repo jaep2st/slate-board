@@ -95,7 +95,7 @@ export function chance({ sport, market, mu, now, left, line, lead = 0, starter =
 }
 const means = new Map(), meanOf = (fit, l, b) => { const k = `${fit}|${l}|${b}`; if (!means.has(k)) means.set(k, meanFrom(fit, l, b)); return means.get(k); };
 /** By name, then ESPN id, then last name and first initial when only one player fits ("Matt" and "Matthew"). */
-function findPlayer(box, p) {
+export function findPlayer(box, p) {
   const k = plain(p.p), hit = box.players.get(k) || [...box.players.values()].find((x) => p.pid === 'espn:' + x.id); if (hit) return hit;
   const w = k.split(' '), xs = [...box.players].filter(([n]) => { const y = n.split(' '); return y[0][0] === w[0][0] && y.slice(1).join(' ') === w.slice(1).join(' '); }); return xs.length === 1 && w.length > 1 ? xs[0][1] : undefined;
 }
