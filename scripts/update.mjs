@@ -393,6 +393,8 @@ function buildBoards(active) {
   for (const d of dates) { const b = loadBoard(d); b.props = b.props.filter((p) => !notPlayer(p.p)); }
   for (const k of active) {
     const ix = buildIndex(events(k), SPORTS[k]);
+    for (const d of dates) { const ks = Object.entries(boards[d].ev).filter(([, e]) => e.k === k && !e.st && Date.parse(e.t) > NOW), seen = (id) => Math.max(0, ...boards[d].props.filter((p) => p.e === id).map((p) => Date.parse(p.at) || 0)); // a second copy the feed has since taken down
+      for (const id of dropTwins(ks.map(([id, e]) => ({ id, home_team: e.h, away_team: e.a, commence_time: e.t, bookmakers: { length: seen(id) } })), k === 'baseball_mlb' ? 1.5 : 8).gone) (twins[k] ||= []).push(id.slice(k.length + 1)); }
     for (const id of twins[k] || []) for (const d of dates) { const key = `${k}:${id}`, b = boards[d]; if (!b.ev[key] || b.ev[key].st) continue; delete b.ev[key]; b.props = b.props.filter((p) => p.e !== key); b.lines = (b.lines || []).filter((x) => x.e !== key); }
     for (const [id, rows] of fresh[k] || []) {
       const e = ix.byId.get(id) || loadDb(k).ev[id], date = etDate(e.t), key = `${k}:${id}`;
