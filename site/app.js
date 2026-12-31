@@ -142,7 +142,7 @@ function addBoost(i, units) {
   const w = boosts[i], b = board(), one = w.legs.length === 1, x = w.legs[0]; if (w.legs.some((l) => begun(b.ev[l.e]))) return toast('A game has started');
   const price = american(w.pay), base = { date, k: x.k, m: x.m, side: x.s, line: x.l, price, units, book: w.bk, at: Date.now(), boost: +BO.pct }, e = b.ev[x.e];
   bets.push(!one ? { ...base, id: 'parlay:' + Date.now(), player: `${w.legs.length}-leg parlay`, legs: w.legs.map((l) => ({ i: l.id, l: l.l, s: l.s, price: l.price, t: `${l.p.p}, ${betText(l, b.ev[l.e])}` })) } : x.p ? { ...base, id: x.id, player: x.p.p } : { ...base, id: x.id, gl: 1, e: x.e, player: `${e.a} at ${e.h}`, t: betText(x, e) });
-  if (store.set('bets', bets)) { $('#sheet').close(); toast('Added to My bets'); }
+  if (store.set('bets', bets)) { $('#sheet').close(); toast('Added to My bets'); markSoon(); }
 }
 let tops = [];
 const topsFor = (b) => topPlays(b, { books: myBooks(), sig });
@@ -412,7 +412,7 @@ function openLine(id, s, top) {
   ${r ? `<span class="tag ${r === 'win' ? 'g' : r === 'loss' ? 'r' : ''}">${resWord[r]}</span>` : ''}
   ${y.best == null ? '' : `<div class="card stats" style="box-shadow:none;background:var(--fill)"><div><b class="num">${am(y.best)}</b>${esc(meta.books[y.book])}${x.m === 'h2h' ? '' : ` at ${x.m === 'totals' ? x.l : pts(sideLine('spreads', x.l, s))}`}</div><div><b class="num">${y.fair == null ? '–' : am(fairOdds(y.fair))}</b>Fair price</div><div><b class="num">${pct(y.fair)}</b>Chance</div></div>`}
   ${top ? verdict(top) : !open || y.best == null ? '' : `<div class="verdict ${good ? 'go' : y.ev == null || x.nb < 4 || y.ev > 0.08 ? '' : 'no'}"><b>${good ? 'Good price' : y.ev == null || x.nb < 4 ? 'Not enough books' : y.ev > 0.08 ? 'Check first' : 'Pass'}</b><span>${good ? `Pays ${sg(y.ev)} over the long run if the market is right. Pass if it drops below ${am(fairOdds(y.fair / 1.01))}.` : y.ev == null || x.nb < 4 ? 'Too few books have both sides of this number to know the fair price.' : y.ev > 0.08 ? 'This is far better than every other book, which usually means an old price.' : `You'd want ${am(fairOdds(y.fair / 1.01))} or better.`}</span></div>`}
-  ${open && y.best != null ? `${goBook(top ? top.bk : y.book, x.e, x.i, x.l, s, top ? top.price : y.best)}<form id="gbet"><div class="two" style="margin-top:14px"><label style="flex:1" class="sm dim">Your odds<input id="gp" inputmode="text" autocomplete="off" value="${am(top ? top.price : y.best)}"></label><label style="flex:1" class="sm dim">Units<input id="gu" inputmode="decimal" autocomplete="off" value="0.25"></label></div><button class="btn">Add to My bets</button></form>` : ''}
+  ${tookBox(x.i, s, x.l)}${open && y.best != null ? `${took(x.i, s, x.l)?.[0] === 2 ? '' : goBook(top ? top.bk : y.book, x.e, x.i, x.l, s, top ? top.price : y.best)}<form id="gbet"><div class="two" style="margin-top:14px"><label style="flex:1" class="sm dim">Your odds<input id="gp" inputmode="text" autocomplete="off" value="${am(top ? top.price : y.best)}"></label><label style="flex:1" class="sm dim">Units<input id="gu" inputmode="decimal" autocomplete="off" value="0.25"></label></div><button class="btn">${took(x.i, s, x.l)?.[0] === 2 ? 'Add again' : 'Add to My bets'}</button></form>` : ''}
   ${lineCompare(b, x, s, y)}
   ${other.length ? `<h2>Other numbers</h2><div class="scroll slim">${other.map((z) => `<button class="chip ${goodLine(z.x, z) ? 'good' : ''}" data-gl="${esc(z.x.i)}" data-side="${s}">${x.m === 'totals' ? z.x.l : pts(sideLine('spreads', z.x.l, s))} at ${am(z.best)} · ${esc(meta.books[z.book])}</button>`).join('')}</div>` : ''}
   <button class="btn alt" data-game="${esc(x.e)}">Everything on this game</button>${open ? teamNews(e) : ''}
@@ -500,6 +500,33 @@ ${prices(v, row)}
   <p class="dim sm" style="margin-top:12px">Prices from ${new Date(p.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}${inGame(p) ? ', taken after the game started' : e.late ? '. This game was added late, using the last pregame prices books left up' : begun(e) ? ', the last check before the game' : ''}.</p>`;
 }
 const flags = (p) => `${p.inj && p.res == null ? `<span class="tag r">${esc(p.inj.filter(Boolean).join(', '))}. Check status</span>` : ''}${p.fe ? '<span class="tag">Books post one side only, so fair price is a rough estimate</span>' : ''}${inGame(p) && !p.np ? '<span class="tag r">Prices taken during the game</span>' : ''}${p.off && p.res == null ? '<span class="tag r">Line taken down</span>' : ''}${p.n < 10 ? `<span class="tag">Small sample, ${p.n} games</span>` : ''}`;
+/* ---------- Bets he already took ---------- */
+const bare = (i) => String(i).replace(/~.*$/, ''), who1 = (i) => (i.startsWith('gl:') ? '' : bare(i).replace(/:[^:]*$/, '')); // the same player in the same game
+/** Every open bet and parlay leg he logged. */
+const mineNow = () => bets.filter((x) => !x.done).flatMap((x) => (x.legs ? x.legs.map((l) => ({ id: bare(l.i), s: l.s, l: l.l, t: `${l.t.split(', ').slice(1).join(', ')} in a parlay`, price: l.price })) : [{ id: bare(x.id), s: x.side, l: x.line, t: x.gl ? x.t : pickText(x.m, x.k, x.side, x.line), price: x.price, book: x.book, units: x.units }]));
+/** [how close, bet]: 2 is this exact bet, 1 the same stat or line at another number or side, 0 another bet on the same player. */
+function took(id, s, l, mine = mineNow()) {
+  let best = null; const i = bare(id), w = who1(id), glk = (x) => x.replace(/:[^:]*$/, '');
+  for (const x of mine) { const n = x.id === i ? (x.s === s && x.l === l ? 2 : 1) : i.startsWith('gl:') ? (x.id.startsWith('gl:') && glk(x.id) === glk(i) ? 1 : -1) : w && who1(x.id) === w ? 0 : -1; if (n >= 0 && (!best || n > best[0])) best = [n, x]; }
+  return best;
+}
+const tookSay = ([n, x]) => (n === 2 ? `You took this${x.price ? `, ${am(x.price)}` : ''}${x.book ? ` ${meta.books[x.book]}` : ''}` : n ? `You already took ${x.t}` : `You have ${x.t} on this player`);
+const tookBox = (id, s, l) => { const t = took(id, s, l); return t ? `<div class="card pad tookb ${t[0] === 2 ? 'same' : ''}"><b>${ico(I.ok)}${esc(tookSay(t))}</b><span class="dim sm">${t[0] === 2 ? `${t[1].units ? `${t[1].units}u. ` : ''}It is in My bets.` : t[0] ? 'Both bets would be on the same number.' : 'Bets on the same player often win or lose together.'}</span></div>` : ''; };
+/** Mark his bets on whatever list is showing. Runs after every redraw, so no list can miss it. */
+function markTaken() {
+  if (!meta || !['best', 'props', 'live'].includes(tab)) return; const mine = mineNow(); document.querySelectorAll('.tookt').forEach((x) => x.remove()); document.querySelectorAll('.took').forEach((x) => x.classList.remove('took')); if (!mine.length) return;
+  const b = tab === 'live' ? LB() : board(), ids = new Set(mine.map((x) => x.id)), ws = new Set(mine.map((x) => who1(x.id)).filter(Boolean)), gls = new Set(mine.filter((x) => x.id.startsWith('gl:')).map((x) => x.id.replace(/:[^:]*$/, '')));
+  for (const x of document.querySelectorAll('#main [data-open], #main [data-gl], #main [data-top], #main [data-lp], #sheet [data-bon]')) {
+    const d = x.dataset, y = d.top != null ? tops[+d.top] : d.bon != null ? boosts[+d.bon]?.legs[0] : null, id = y ? y.id : d.open || d.gl || d.lp; if (!id || (d.bon != null && boosts[+d.bon].legs.length > 1)) continue;
+    if (!ids.has(bare(id)) && !ws.has(who1(id)) && !(d.gl || y ? gls.has(id.replace(/:[^:]*$/, '')) : false)) continue;
+    const p = !y && !id.startsWith('gl:') ? every(b).find((z) => z.i === id) : null, side = y ? y.s : d.side != null ? +d.side : p ? view(p).side : 0, l = y ? y.l : d.line != null ? +d.line : p ? p.l : gLines(b).find((z) => z.i === id)?.l, t = took(id, side, l, mine); if (!t) continue;
+    if (x.classList.contains('cell')) { if (t[0] === 2) x.classList.add('took'); continue; }
+    if (t[0] === 2) x.classList.add('took'); const el = document.createElement('span'); el.className = `tookt ${t[0] === 2 ? 'same' : ''}`; el.innerHTML = `${ico(I.ok)}${esc(tookSay(t))}`;
+    (x.classList.contains('pick') ? x : x.querySelector('.name')?.parentElement || x).prepend(el);
+  }
+}
+let markT; const markSoon = () => { cancelAnimationFrame(markT); markT = requestAnimationFrame(markTaken); };
+for (const id of ['#main', '#sheet']) new MutationObserver((xs) => { if (xs.some((m) => [...m.addedNodes, ...m.removedNodes].some((n) => n.nodeType === 1 && !n.classList.contains('tookt')))) markSoon(); }).observe($(id), { childList: true, subtree: true });
 /* ---------- Open the bet at the book ---------- */
 const STATES = 'AZ CO CT DC DE IA IL IN KS KY LA MA MD ME MI MO MS NC NH NJ NV NY OH OR PA TN VA VT WV WY'.split(' '), links = {};
 const slipKey = (id, e, l) => (id.startsWith('gl:') ? `gl:${id.slice(4 + e.length)}` : `${id.slice(e.length + 1).replace(/~.*$/, '')}:${l}`);
@@ -526,17 +553,18 @@ async function fillBooks() {
   }
 }
 new MutationObserver(() => fillBooks()).observe($('#sheet'), { childList: true });
+document.addEventListener('click', (ev) => { const a = ev.target.closest('a.book'); if (a) setTimeout(() => { const p = a.nextElementSibling; if (p) p.outerHTML = '<button class="btn placed" data-act="placed">I placed it, add to My bets</button>'; }, 700); });
 function drawSheet() {
   const { p, n } = sheet, v = view(p, sheet.side), e = board().ev[p.e], s = v.side, x = sheet.top?.s === s ? sheet.top : null;
   $('#sheet').innerHTML = `${topBar(1)}<div class="in"><div class="head">${av(p, e)}<span><span class="name">${esc(p.p)}</span><span class="dim sm">${game(e)} · ${when(e)}</span></span>${v.best == null || x ? '' : `<span class="odds"><b class="num">${am(v.best)}</b><small>${esc(meta.books[v.book])}</small></span>`}</div>
   ${x ? verdict(x) + (x.l !== p.l ? `<p class="dim sm" style="margin-top:14px">Everything below is for ${p.l}, the number most books use.</p>` : '') : ''}<p class="bet" ${x && x.l === p.l ? 'hidden' : ''}>${esc(pickText(p.m, p.k, s, p.l))}</p>${yn(p.k, p.m, p.l) && !p.fe && Object.values(p.bk).some((x) => x[1] != null) ? seg('side', String(s), [['0', 'Yes'], ['1', 'No']]) : ''}${v.prob != null && v.need != null ? meter(v) : `<p class="dim sm">${p.np ? 'Books had closed this bet before the board first saw the game, so there are no odds to show. Season history only.</p>' : inGame(p) ? 'This game started before the board was running, so only in-game prices were left. Those move with the score, so no edge is shown.</p>' : 'No fair price for this one, because no book posts both sides or there is no history yet. Hit rate only.</p>'}`}
   ${shut(e) ? `<div class="verdict shutb"><b>This bet is closed</b><span>${e.st === 'x' ? 'The game was not played.' : when(e) === 'Final' ? 'The game is over.' : 'The game has started, so these odds are gone.'}${(() => { const g = preGrade(v); return g && g[0] !== '–' ? ` It was graded ${g[0]} before the start.` : ''; })()}</span></div>` : ''}
   ${(() => { const g = shut(e) ? null : x ? topGrade(x) : gradeOf(v); return g ? `<button class="card gline" data-act="grades"><span class="gd big g${/[?–]/.test(g[0]) ? 'x' : g[0][0]}"><b>${g[0]}</b></span><span><b>${esc(g[1])}</b><small>${GR.find((y) => y[0] === g[0])?.[1].split('. ')[0] || (/^Old/.test(g[1]) ? 'It gets a grade once newer odds come in' : g[0] === '–' ? 'There is no reliable fair price, so treat it as a guess' : 'These odds are far from every other book, so they may be old')}. Tap for what grades mean.</small></span></button>` : ''; })()}
-  ${x ? goBook(x.bk, p.e, p.i, x.l, s, x.price) : v.best == null ? '' : goBook(v.book, p.e, p.i, p.l, s, v.best)}
+  ${tookBox(p.i, s, x ? x.l : p.l)}${took(p.i, s, x ? x.l : p.l)?.[0] === 2 ? '' : x ? goBook(x.bk, p.e, p.i, x.l, s, x.price) : v.best == null ? '' : goBook(v.book, p.e, p.i, p.l, s, v.best)}
   ${resTag(p, s)}${flags(p)}
   ${know(v, board())}
   ${details(v, n)}
-  <button class="btn alt" data-game="${esc(p.e)}">Everything on ${game(e)}</button><button class="btn alt" data-player="${esc(p.p)}">All ${esc(p.p)} props</button>${isOff(p.e, e) ? '' : `<button class="btn alt" data-gone="${esc(p.e)}">Turn off ${game(e)}</button>`}</div>${begun(e) || v.best == null ? '' : `<form id="bet" class="dock"><label class="sm dim">Odds<input id="bp" inputmode="text" autocomplete="off" value="${am(x ? x.price : v.best)}"></label><label class="sm dim">Units<input id="bu" inputmode="decimal" autocomplete="off" value="${x ? x.units : v.units >= 0.05 ? v.units.toFixed(2) : '0.25'}"></label><button class="btn">Add to My bets</button></form>`}`;
+  <button class="btn alt" data-game="${esc(p.e)}">Everything on ${game(e)}</button><button class="btn alt" data-player="${esc(p.p)}">All ${esc(p.p)} props</button>${isOff(p.e, e) ? '' : `<button class="btn alt" data-gone="${esc(p.e)}">Turn off ${game(e)}</button>`}</div>${begun(e) || v.best == null ? '' : `<form id="bet" class="dock"><label class="sm dim">Odds<input id="bp" inputmode="text" autocomplete="off" value="${am(x ? x.price : v.best)}"></label><label class="sm dim">Units<input id="bu" inputmode="decimal" autocomplete="off" value="${x ? x.units : v.units >= 0.05 ? v.units.toFixed(2) : '0.25'}"></label><button class="btn">${took(p.i, s, x ? x.l : p.l)?.[0] === 2 ? 'Add again' : 'Add to My bets'}</button></form>`}`;
 }
 
 /* Bets grade themselves from the board. */
@@ -981,7 +1009,7 @@ function addLive() {
   if (!(units > 0)) return toast('Enter how many units');
   if (liveUsed() + units > cfg.liveCap + 1e-9) return toast(`That passes your ${cfg.liveCap}u live limit for today`);
   bets.push({ id: f.p.i, date: etNow(), player: f.p.p, k: f.p.k, m: f.p.m, side: f.side, line, price: odds, units, book: null, at: Date.now(), live: n.g.detail, had: n.cur, lp: n.c ? (f.side ? n.c.under : n.c.over) : null });
-  if (store.set('bets', bets)) { LV.form = null; $('#sheet').close(); toast('Live bet logged'); drawLive(); }
+  if (store.set('bets', bets)) { LV.form = null; $('#sheet').close(); toast('Live bet logged'); markSoon(); drawLive(); }
 }
 
 let shutWas = ''; // which games were open when the page was last drawn
@@ -1019,7 +1047,7 @@ document.addEventListener('click', async (ev) => {
   if (ev.target === $('#sheet') || ev.target === $('#filters')) return ev.target.close();
   const b = ev.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
   if (d.ho) { HO.odds = d.ho; store.set('hits', HO); hitsN = 20; return draw(); } if (d.act === 'hgood') { HO.good = !HO.good; store.set('hits', HO); hitsN = 20; return draw(); } if (d.act === 'score') { if ($('#sheet').open) $('#sheet').close(); more = 'score'; tab = 'more'; draw(); scrollTo(0, 0); return; } if (d.ck) { CK[d.ck] = !CK[d.ck]; store.set('quick', CK); const y = scrollY; draw(); scrollTo(0, y); return; } if (d.act === 'ckall') { Object.assign(F, FD, { q: '', lo: -200, hi: 150, when: 'up', sort: 'hit' }); keep(); gm = 'players'; tab = 'props'; shown = 40; draw(); scrollTo(0, 0); return; } if (d.act === 'fresh') return freshen(true); if (d.act === 'tmore') { topN = 99; return draw(); } if (d.act === 'bmore') { bestN += 20; return draw(); } if (d.act === 'hmore') { hitsN += 40; return draw(); }
-  if (d.act === 'grades') return openGrades(); if (d.act === 'restate') { cfg.st = ''; store.set('cfg2', cfg); document.querySelectorAll('[data-gobk]').forEach((x) => { x.innerHTML = ''; }); return fillBooks(); } if (d.bobk) { BO.book = d.bobk; BO.on = 0; store.set('boost', BO); return drawBoost(); } if (d.bon) { BO.on = +d.bon === BO.on ? -1 : +d.bon; return drawBoost(); } if (d.act === 'boost') return openBoost(); if (d.boost) return addBoost(+d.boost, +d.units);
+  if (d.act === 'grades') return openGrades(); if (d.act === 'placed') { const f = $('#bet') || $('#gbet'); return f ? f.requestSubmit() : b.closest('.bbody')?.querySelector('[data-boost]')?.click(); } if (d.act === 'restate') { cfg.st = ''; store.set('cfg2', cfg); document.querySelectorAll('[data-gobk]').forEach((x) => { x.innerHTML = ''; }); return fillBooks(); } if (d.bobk) { BO.book = d.bobk; BO.on = 0; store.set('boost', BO); return drawBoost(); } if (d.bon) { BO.on = +d.bon === BO.on ? -1 : +d.bon; return drawBoost(); } if (d.act === 'boost') return openBoost(); if (d.boost) return addBoost(+d.boost, +d.units);
   if (d.top) openTop(+d.top); else if (d.more != null) { more = d.more; draw(); scrollTo(0, 0); }
   else if (d.game) openGame(d.game); else if (d.act === 'gback') { const g = G; leaveGame(); tab = g.from; draw(); scrollTo(0, g.y); }
   else if (d.act === 'gjump') scrollTo({ top: $('#gprops').getBoundingClientRect().top + scrollY - 76, behavior: 'smooth' });
@@ -1091,14 +1119,14 @@ document.addEventListener('submit', (ev) => {
     const { x, s } = gsel, e = board().ev[x.e], price = parseInt($('#gp').value.replace('+', '')), units = parseFloat($('#gu').value), y = lineView(x, { books: myBooks() }).sides[s];
     if (!(Math.abs(price) >= 100)) return toast('Enter odds like -110'); if (!(units > 0)) return toast('Enter how many units'); if (begun(e)) return toast('This game has started');
     bets.push({ id: x.i, gl: 1, e: x.e, date, player: `${e.a} at ${e.h}`, t: lineText(e, x.m, x.l, s), k: e.k, m: x.m, side: s, line: x.l, price, units, book: price === y.best ? y.book : null, at: Date.now() });
-    if (store.set('bets', bets)) { $('#sheet').close(); toast('Added to My bets'); } return; }
+    if (store.set('bets', bets)) { $('#sheet').close(); toast('Added to My bets'); markSoon(); } return; }
   if (ev.target.id === 'lcheck') { ev.preventDefault(); return addLive(); }
   if (ev.target.id !== 'bet') return; ev.preventDefault();
   const v = view(sheet.p, sheet.side), p = v.p, price = parseInt($('#bp').value.replace('+', '')), units = parseFloat($('#bu').value);
   if (!(Math.abs(price) >= 100)) return toast('Enter odds like -110'); if (!(units > 0)) return toast('Enter how many units');
   const x = sheet.top?.s === v.side ? sheet.top : null;
   bets.push({ id: p.i, date, player: p.p, k: p.k, m: p.m, side: v.side, line: x ? x.l : p.l, price, units, book: x ? (price === x.price ? x.bk : null) : price === v.best ? v.book : null, at: Date.now(), ...(x ? { kind: x.kind } : {}) });
-  if (store.set('bets', bets)) { $('#sheet').close(); toast('Added to My bets'); }
+  if (store.set('bets', bets)) { $('#sheet').close(); toast('Added to My bets'); markSoon(); }
 });
 document.addEventListener('input', (e) => {
   if (e.target.dataset.r) { // the two ends of the odds slider can't cross
