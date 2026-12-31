@@ -806,7 +806,7 @@ async function main() {
   save(f('injuries.json'), injuries);
   state.quota = { day: utcDay, left: remaining };
   save(f('state.json'), state);
-  for (const x of fs.existsSync(f('links')) ? fs.readdirSync(f('links')) : []) { const n = x.replace('.json', ''); if (!(state.lk?.[n] > NOW - H)) { fs.rmSync(f('links', x)); delete state.lk?.[n]; } }
+  for (const x of fs.existsSync(f('links')) ? fs.readdirSync(f('links')) : []) { const n = x.replace('.json', ''); if (!(state.lk?.[n] > NOW - 5 * H)) { fs.rmSync(f('links', x)); delete state.lk?.[n]; } }
   const have = fs.existsSync(f('boards')) ? fs.readdirSync(f('boards')).map((x) => x.slice(0, 10)).sort() : [];
   for (const d of have) if (d < addDays(today, -KEEP_DAYS)) fs.rmSync(f('boards', d + '.json'));
   const wait = active.length ? boxQueue(active).filter((x) => x.pr < 40).length : 0;

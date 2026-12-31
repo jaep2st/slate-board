@@ -517,7 +517,7 @@ function markTaken() {
   if (!meta || !['best', 'props', 'live'].includes(tab)) return; const mine = mineNow(); document.querySelectorAll('.tookt').forEach((x) => x.remove()); document.querySelectorAll('.took').forEach((x) => x.classList.remove('took')); if (!mine.length) return;
   const b = tab === 'live' ? LB() : board(), ids = new Set(mine.map((x) => x.id)), ws = new Set(mine.map((x) => who1(x.id)).filter(Boolean)), gls = new Set(mine.filter((x) => x.id.startsWith('gl:')).map((x) => x.id.replace(/:[^:]*$/, '')));
   for (const x of document.querySelectorAll('#main [data-open], #main [data-gl], #main [data-top], #main [data-lp], #sheet [data-bon]')) {
-    const d = x.dataset, y = d.top != null ? tops[+d.top] : d.bon != null ? boosts[+d.bon]?.legs[0] : null, id = y ? y.id : d.open || d.gl || d.lp; if (!id || (d.bon != null && boosts[+d.bon].legs.length > 1)) continue;
+    const d = x.dataset, y = d.top != null ? tops[+d.top] : d.bon != null ? boosts[+d.bon]?.legs[0] : null, id = y ? y.id : d.open || d.gl || d.lp; if (!id || (d.lp && d.line == null) || (d.bon != null && boosts[+d.bon].legs.length > 1)) continue;
     if (!ids.has(bare(id)) && !ws.has(who1(id)) && !(d.gl || y ? gls.has(id.replace(/:[^:]*$/, '')) : false)) continue;
     const p = !y && !id.startsWith('gl:') ? every(b).find((z) => z.i === id) : null, side = y ? y.s : d.side != null ? +d.side : p ? view(p).side : 0, l = y ? y.l : d.line != null ? +d.line : p ? p.l : gLines(b).find((z) => z.i === id)?.l, t = took(id, side, l, mine); if (!t) continue;
     if (x.classList.contains('cell')) { if (t[0] === 2) x.classList.add('took'); continue; }
@@ -972,8 +972,8 @@ function drawCheck() {
   $('#sheet').innerHTML = `${topBar()}<div class="in"><div class="head">${av(p, e)}<span><span class="name">${esc(p.p)}</span><span class="dim sm" id="lclock"></span></span></div>
   <p class="bet">${esc(lab(p.k, p.m))}</p><div class="card stats" id="lnow" style="box-shadow:none;background:var(--fill)"></div><div id="lwarn"></div>
   <form id="lcheck">${td ? '' : `<div class="seg"><button type="button" data-ls="0" aria-pressed="${!side}">Over</button><button type="button" data-ls="1" aria-pressed="${!!side}">Under</button></div>`}
-  <div class="two" style="margin-top:14px">${td ? '' : inp('ll', 'Live line', line)}${inp('lo', 'Live odds', odds, '-110')}${inp('lu', 'Units', units)}</div>
-  <div id="lres" aria-live="polite"></div><button class="btn" id="ladd">Log live bet</button></form>
+  <div class="two" style="margin-top:14px">${td ? '' : inp('ll', 'Live line', line)}${inp('lo', 'Live odds', odds, 'Type odds')}${inp('lu', 'Units', units)}</div>
+  <div id="lres" aria-live="polite"></div><div id="lbooks"></div><button class="btn" id="ladd">Log live bet</button></form>
   <h2>All stats this game</h2><div class="tiles" id="ltiles"></div>
   <h2>Before the game</h2><p class="bet" style="font-size:20px">${esc(pickText(p.m, p.k, v.side, p.l))}${v.best == null ? '' : ` <span class="dim">${am(v.best)}</span>`}</p>${v.prob != null && v.need != null ? meter(v) : ''}${flags(p)}${know(v, LB())}<div id="ldet">${details(v, LV.form.n)}</div></div>`;
   showCheck();
@@ -985,7 +985,7 @@ function showCheck() {
   $('#lnow').innerHTML = `<div><b class="num">${n?.ready ? n.cur : '–'}</b>Now</div><div><b class="num">${p.l}</b>${p.lv ? 'Line' : 'Pregame line'}</div><div><b class="num">${nba ? n?.who?.s.min ?? '–' : p.av == null ? '–' : p.av.toFixed(1)}</b>${nba ? 'Minutes' : 'Average'}</div>`;
   $('#ltiles').innerHTML = every(LB()).filter((x) => x.e === p.e && x.p === p.p && canLive(x)).sort((x, y) => rankOf(x.m) - rankOf(y.m)).map((x) => tile([x, nowFor(x)])).join('');
   $('#lwarn').innerHTML = (n?.warn || []).map(([c, t]) => `<span class="tag ${c}">${esc(t)}</span>`).join('');
-  $('#ladd').disabled = !(n?.ready && n.g.state === 'in' && okOdds && Number.isFinite(line) && n.cur <= line);
+  const can = n?.ready && n.g.state === 'in' && Number.isFinite(line) && n.cur <= line; $('#ladd').disabled = !can; $('#ladd').textContent = !can || okOdds ? 'Log live bet' : 'Type the live odds to log it'; if ($('#lbooks') && !$('#lbooks').dataset.e) liveBooks(p.e);
   const box = (c, h, t, g) => { $('#lres').innerHTML = `<div class="verdict ${c}">${g ? `<span class="gd big g${g[0][0] === '?' ? 'x' : g[0][0]}" style="float:right;margin-left:12px"><b>${g[0]}</b></span>` : ''}<b>${h}</b><span>${t}</span></div>`; };
   if (n?.g.state === 'pre') return box('', 'Game has not started', 'Come back after it starts.');
   if (!n?.ready) return box('', 'Waiting for the box score', 'This takes a few seconds.');
@@ -1002,10 +1002,16 @@ function showCheck() {
   if (r.ev >= 0.05) return box('go', 'Good price', `${pct(win)} chance, needs ${pct(book)}. Expected return ${sg(r.ev)}.${rough}`, lg);
   box('no', 'Pass', `${pct(win)} chance, needs ${pct(book)}.${r.need == null || r.need > 3000 ? '' : ` You'd want ${am(r.need)} or better.`}${rough}`, lg);
 }
+/** Straight to this game at each of his books. Books make new bets once a game starts, so the exact live bet can't be linked. */
+async function liveBooks(e) {
+  const x = $('#lbooks'); x.dataset.e = e; const f = await linkFile(e); if (!x.isConnected || !f) return;
+  const ok = myBooks().map((k) => [k, slipLink(f, k, '', 0)]).filter(([k, y]) => y && (cfg.st || !/betmgm|betrivers/.test(k))); if (!ok.length && cfg.st) return;
+  x.innerHTML = `<p class="dim sm">Open this game at your book, then find the bet there.</p><div class="lbk">${ok.map(([k, y]) => `<a href="${esc(y[0])}" target="_blank" rel="noopener noreferrer">${esc(meta.books[k])}</a>`).join('')}</div>${cfg.st ? '' : `<label class="sm dim">BetMGM and BetRivers need your state<span class="pick1"><select data-st="1"><option value="">Choose</option>${STATES.map((z) => `<option>${z}</option>`).join('')}</select></span></label>`}`;
+}
 function addLive() {
   const f = LV.form, line = parseFloat(f.line), odds = parseInt(String(f.odds).replace('+', '')), units = parseFloat(f.units), n = nowFor(f.p, line);
   if (n?.g.state !== 'in') return toast('This game is not live');
-  if (!(Math.abs(odds) >= 100)) return toast('Enter odds like -110');
+  if (!(Math.abs(odds) >= 100)) { $('#lo')?.focus(); return toast('Type the odds your book shows'); }
   if (!(units > 0)) return toast('Enter how many units');
   if (liveUsed() + units > cfg.liveCap + 1e-9) return toast(`That passes your ${cfg.liveCap}u live limit for today`);
   bets.push({ id: f.p.i, date: etNow(), player: f.p.p, k: f.p.k, m: f.p.m, side: f.side, line, price: odds, units, book: null, at: Date.now(), live: n.g.detail, had: n.cur, lp: n.c ? (f.side ? n.c.under : n.c.over) : null });
@@ -1141,7 +1147,7 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'q') { F.q = e.target.value; shown = 40; clearTimeout(qT); qT = setTimeout(drawList, 60); } });
 document.addEventListener('change', (e) => {
   const t = e.target, d = t.dataset;
-  if (d.st) { cfg.st = t.value; store.set('cfg2', cfg); document.querySelectorAll('[data-gobk]').forEach((x) => { x.innerHTML = ''; }); fillBooks(); return; }
+  if (d.st) { cfg.st = t.value; store.set('cfg2', cfg); document.querySelectorAll('[data-gobk]').forEach((x) => { x.innerHTML = ''; }); fillBooks(); const l = $('#lbooks'); if (l) { const e = l.dataset.e; l.innerHTML = ''; liveBooks(e); } return; }
   if (d.lt != null) { F.lm = t.value; longN = 10; draw(); return; }
   if (d.bo) { BO[d.bo] = d.bo === 'book' || d.bo === 'sport' ? t.value : +t.value; store.set('boost', BO); const y = $('#sheet').scrollTop; drawBoost(); $('#sheet').scrollTop = y; return; }
   if (d.r) { drawFilters(); return; }
