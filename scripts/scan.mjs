@@ -1,38 +1,11 @@
 // A wide search for patterns, with a luck check. Patterns are found on one set of games and judged on games they never saw.
-import { view, dec } from '../site/core.js';
-import { betterLine } from '../site/edge.js';
+import { tagBet, LEADS } from '../site/edge.js';
 import { DEFAULT_BOOKS } from './config.mjs';
 
-const day = (d) => Date.parse(d + 'T12:00:00Z') / 864e5, SHARP = ['pinnacle', 'novig', 'prophetx'];
-/** One side of one prop as a bet, with every fact known before the game as a tag. */
-export function bets(b, d, steps) {
-  const out = [];
-  for (const p of b.props) {
-    if (typeof p.res !== 'number' || p.res === p.l || p.nb < 4 || p.alt || p.fe || p.lv || p.off || p.inj || !(p.n >= 8) || !/basketball_nba|hockey_nhl/.test(p.k)) continue;
-    for (const s of [0, 1]) {
-      const v = view(p, { books: DEFAULT_BOOKS, side: s }); if (v.best == null || v.priceEv == null || v.priceEv > 0.07) continue; const o = dec(v.best); if (o < 1.4 || o > 4) continue;
-      const T = [], t = (c, n) => { if (c) T.push(n); }, sg = s ? -1 : 1, g = p.g || [], r10 = v.l10[1] >= 8 ? v.l10[0] / v.l10[1] : null, r5 = v.l5[1] >= 4 ? v.l5[0] / v.l5[1] : null, sr = v.season[1] >= 10 ? v.season[0] / v.season[1] : null, av = p.av, x = v.priceEv;
-      T.push(p.k === 'hockey_nhl' ? 'NHL' : 'NBA', 'stat:' + p.m.replace('player_', ''), s ? 'under' : 'over', 'book:' + v.book);
-      t(o < 1.7, 'odds under -143'); t(o >= 1.7 && o < 1.95, 'odds -143 to -106'); t(o >= 1.95 && o < 2.25, 'odds -105 to +124'); t(o >= 2.25, 'odds +125 and up');
-      t(x >= 0, 'good price'); t(x >= -0.02, 'fair price or better'); t(x < -0.05, '5%+ overpriced');
-      if (r10 != null) { t(r10 >= 0.7, 'hit 70%+ of last 10'); t(r10 <= 0.3, 'hit 30% or less of last 10'); } if (r5 != null) { t(r5 >= 0.8, 'hit 80%+ of last 5'); t(r5 <= 0.2, 'hit 20% or less of last 5'); }
-      if (sr != null) { t(sr >= 0.6, 'season rate 60%+'); t(sr <= 0.4, 'season rate 40% or less'); if (r5 != null) { t(sr >= 0.55 && r5 <= 0.4, 'good season, cold now'); t(sr <= 0.45 && r5 >= 0.6, 'poor season, hot now'); } }
-      if (av != null) { const c = (sg * (av - p.l)) / Math.max(1, p.l); t(c >= 0.12, 'average well past the line'); t(c <= -0.12, 'average well short of the line'); }
-      t(p.hm === true, 'home'); t(p.hm === false, 'away');
-      if (p.op) { const q = p.op.r / p.op.of, easy = s ? 1 - q : q; t(easy >= 0.7, 'easy opponent'); t(easy <= 0.3, 'tough opponent'); }
-      if (p.mn) { const m = p.mn[0] / p.mn[1]; t(m >= 1.08, 'minutes rising'); t(m <= 0.92, 'minutes falling'); t(p.mn[1] >= 32, '32+ minutes'); t(p.mn[1] < 24, 'under 24 minutes'); }
-      if (p.ms != null) { t(p.ms >= 0.15, 'teammates missing 15%+'); t(p.ms === 0, 'full team'); }
-      if (g[0]?.[0]) { const y = d.slice(0, 4), a = day(`${y}-${g[0][0]}`), rest = Math.round(day(d) - a); t(rest === 1, 'played yesterday'); t(rest >= 3 && rest < 12, '3+ days off'); const last = sg * (g[0][2] - p.l); t(last > 0.5 * p.l, 'last game far past'); t(last < -0.5 * p.l, 'last game far short'); }
-      if (g.length >= 8) { const xs = g.slice(0, 10).map((z) => z[2]), m = xs.reduce((q, z) => q + z, 0) / xs.length, sd = Math.sqrt(xs.reduce((q, z) => q + (z - m) ** 2, 0) / xs.length) / Math.max(1, m); t(sd < 0.35, 'steady player'); t(sd > 0.7, 'streaky player'); }
-      const sh = SHARP.map((k) => p.bk[k]).filter((z) => z?.[0] != null && z?.[1] != null).map((z) => { const a = 1 / dec(z[0]), c = 1 / dec(z[1]); return (s ? c : a) / (a + c); }); if (sh.length) { const e = (sh.reduce((q, z) => q + z, 0) / sh.length) * o - 1; t(e >= 0, 'sharp books say good'); t(e < -0.04, 'sharp books say bad'); }
-      { const im = Object.values(p.bk).filter((z) => z?.[s] != null).map((z) => 1 / dec(z[s])); if (im.length >= 4) t(Math.max(...im) - Math.min(...im) >= 0.06, 'books disagree'); }
-      t(p.ol?.length >= 2, 'several books use another line'); t(!!betterLine(p, s, { books: DEFAULT_BOOKS, steps }), 'easier line somewhere');
-      if (p.k === 'basketball_nba') { t(p.m === 'player_points' && p.l >= 22, 'star line'); t(p.m === 'player_points' && p.l < 11, 'role player line'); }
-      const wd = new Date(d + 'T12:00:00Z').getUTCDay(); t(wd === 0 || wd === 6, 'weekend');
-      out.push({ d, e: p.e, o, p: s ? 1 - p.f : p.f, w: p.res > p.l === !s, tags: T });
-    }
-  }
-  return out;
+const TWO = /basketball_nba|hockey_nhl/;
+/** One side of every finished prop, with its facts. */
+export function bets(b, d, steps, re = TWO) {
+  const out = []; for (const p of b.props) { if (typeof p.res !== 'number' || p.res === p.l) continue; for (const s of [0, 1]) { const x = tagBet(p, s, d, { books: DEFAULT_BOOKS, steps, re }); if (x) out.push({ d, e: p.e, o: x.o, p: s ? 1 - p.f : p.f, w: p.res > p.l === !s, tags: x.tags }); } } return out;
 }
 const stat = (xs, win) => { const G = new Map(); let n = 0, u = 0, wn = 0; for (const x of xs) { const w = win(x), y = w ? x.o - 1 : -1; n++; u += y; wn += +w; const g = G.get(x.e) || [0, 0]; g[0]++; g[1] += y; G.set(x.e, g); } const m = n ? u / n : 0; let q = 0; for (const g of G.values()) q += (g[1] - m * g[0]) ** 2; const se = n ? Math.sqrt(q) / n : 9; return { n, wn, m, se, z: m / (se || 9), games: G.size }; };
 /** Try every mix of up to three tags on the first set, and return the ones that looked good there. */
@@ -60,9 +33,24 @@ export function scan(first, second, fresh, log, sims = 30) {
   const P = search([...first, ...second], real, { min: 250, z: 2.5 }); log(`SCAN everything: ${P.keep.length} different mixes at 2.5 times the noise on all ${first.length + second.length}`);
   for (const f of P.keep.slice(0, 25)) log(`SCAN both [${f.names.join(' + ')}] ${line(f)} | half 1 ${line(J(f, first, real))} | half 2 ${line(J(f, second, real))} | Dec 26-30 ${line(J(f, fresh, real))}`);
 }
-/** The search's three survivors, fixed on Dec 31 before the games that judge them. Do not change them. */
-export const LEADS = { dud: ['last game far past', 'under', 'odds -105 to +124'], cold: ['good season, cold now', 'home', 'minutes rising'], easy: ['season rate 60%+', 'easy opponent', 'minutes rising'] };
 export function gradeLeads(b, d, steps) {
   const all = bets(b, d, steps), o = {}; for (const [k, names] of Object.entries(LEADS)) { const xs = pick(all, names); if (xs.length) o[k] = xs.reduce((t, x) => [t[0] + 1, t[1] + +x.w, t[2] + 1 / x.o, t[3] + (x.w ? x.o - 1 : -1)], [0, 0, 0, 0]).map((x) => Math.round(x * 1e3) / 1e3); }
   return o;
+}
+const sum4 = (xs) => xs.reduce((t, x) => [t[0] + 1, t[1] + +x.w, t[2] + 1 / x.o, t[3] + (x.w ? x.o - 1 : -1), t[4] + (x.w ? (x.o - 1) ** 2 : 1)], [0, 0, 0, 0, 0]).map((x) => Math.round(x * 1e3) / 1e3);
+export const labKey = (names) => names.join(' + ');
+/** Once a week: look for up to three new patterns that held up in both the older and the newer half of the saved days. They are judged only on days from now on. */
+export function newRules(all, rules, today, room = 12) {
+  const ds = [...new Set(all.map((x) => x.d))].sort(), mid = ds[ds.length >> 1], A = all.filter((x) => x.d < mid), B = all.filter((x) => x.d >= mid), real = (x) => x.w, on = rules.filter((r) => r.st !== 'out'), out = [];
+  if (ds.length < 7) return out; const near = (n) => { const S = new Set(pick(all, n)); return [...Object.values(LEADS), ...[...on, ...out].map((r) => r.t)].some((t) => { const q = pick(all, t); return q.filter((x) => S.has(x)).length > 0.5 * Math.min(q.length, S.size); }); };
+  for (const f of search(all, real, { min: Math.max(150, Math.round(all.length / 100)), z: 2.5 }).keep) { if (on.length + out.length >= room || out.length >= 3) break; const [a, b] = [A, B].map((x) => stat(pick(x, f.names), real)); if (a.n < 50 || b.n < 50 || a.z < 1 || b.z < 1 || rules.some((r) => labKey(r.t) === labKey(f.names)) || near(f.names)) continue;
+    out.push({ t: f.names, d: today, st: 'test', was: [f.n, Math.round(f.m * 1e3) / 1e3] }); }
+  return out;
+}
+export function gradeLab(b, d, steps, rules) { const on = rules.filter((r) => r.st !== 'out' && d >= r.d), o = {}; if (!on.length) return null; const all = bets(b, d, steps, /./); for (const r of on) { const xs = pick(all, r.t); if (xs.length) o[labKey(r.t)] = sum4(xs); } return o; }
+/** Passed needs 300 new bets and three times the noise, since many rules are checked every day. Dropped means behind after 150, or going nowhere after 60 days. */
+export function judgeRules(rules, report, today) {
+  for (const r of rules) { if (r.st === 'out') continue; const t = Object.entries(report).filter(([d]) => d >= r.d).map(([, x]) => x.lab?.[labKey(r.t)]).filter(Boolean).reduce((a, x) => a.map((v, i) => v + x[i]), [0, 0, 0, 0, 0]), [n, , , p, q] = t, m = n ? p / n : 0, se = n ? Math.sqrt(Math.max(1e-9, q / n - m * m) / n) : 9, age = (Date.parse(today) - Date.parse(r.d)) / 864e5;
+    r.n = t.slice(0, 4); const st = (n >= 150 && m < 0) || (age > 60 && m < se) ? 'out' : n >= 300 && m > 3 * se ? 'won' : r.st === 'won' && m > se ? 'won' : 'test'; if (st !== r.st) { r.st = st; r.on = today; } }
+  return rules;
 }

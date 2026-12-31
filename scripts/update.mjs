@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS, PRIOR_FIRST } from './config.mjs';
 import { view, pickBest, pickLong, pickSteady, hitList, bigList, needles, pickLines, gradeLine, isStrong, gradePlay, dec } from '../site/core.js';
 import { LIVE, price, toScore, gameState, sameGame, readSummary, nowOf, bestLive, bestRule, tallyLive } from '../site/live.js';
-import { gradeLeads } from './scan.mjs';
+import { gradeLeads, gradeLab, judgeRules, newRules, labKey, bets as factBets } from './scan.mjs';
 import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList, bestList, score, hold, listTotals, cuts, grade, bestBoost, boosted, boostGrade, findings, lineGap, bigSwing, boostPair, pairResult, firstLead } from '../site/edge.js';
 import { oddsNeed, slowdown, etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, absences, missingShare, learn, norm, decimal, r3 } from './lib.mjs';
 
@@ -732,6 +732,15 @@ function gradeCard(d) {
 }
 const cardDone = (d) => { const b = boards[d] || readJson(f('boards', d + '.json'), { props: [] }); return state.cards[d].every((c) => b.props.find((p) => p.i === c.i)?.res != null); };
 /** Say so once when a list, grade or formula is proven or failing: a note on Best bets for three days, and one phone message a day at most. */
+/** The pattern lab. Judges its rules on every update and searches for new ones once a week, early on Monday. No Claude and no odds requests. */
+function runLab(report) {
+  const L = (state.lab ||= { rules: [] }), was = new Map(L.rules.map((r) => [labKey(r.t), r.st])); judgeRules(L.rules, report, today);
+  for (const r of L.rules) if (r.st !== was.get(labKey(r.t))) { const [n, w, , p] = r.n, won = r.st === 'won'; if (won || r.st === 'out') (state.said ||= {})['lab|' + labKey(r.t) + r.st + today] = { d: today, w: won ? 1 : -1, t: won ? 'A new pattern passed its test' : 'A pattern was dropped', x: `${r.t.join(', ')}. ${w}-${n - w}, ${p > 0 ? '+' : ''}${p.toFixed(1)}u on new games.`, ...(won ? {} : { sent: 1 }) }; }
+  L.rules = L.rules.filter((r) => r.st !== 'out' || r.on >= addDays(today, -30)).slice(-40);
+  const wk = addDays(today, -((new Date(today + 'T12:00:00Z').getUTCDay() + 6) % 7)); if (L.wk === wk || etClock < 6 || today < '2027-01-04') return; L.wk = wk; // the first search waits until the site has saved nine days of its own
+  const t0 = Date.now(), all = fs.readdirSync(f('boards')).map((x) => x.slice(0, 10)).filter((d) => d < today).sort().flatMap((d) => factBets(boards[d] || readJson(f('boards', d + '.json'), { props: [] }), d, sig.steps, /./)), add = newRules(all, L.rules, today);
+  L.rules.push(...add); L.last = { d: today, n: all.length, add: add.length }; console.log(`Pattern lab: ${all.length} bets searched in ${Math.round((Date.now() - t0) / 1e3)}s, ${add.length} new rules, ${L.rules.filter((r) => r.st !== 'out').length} running`);
+}
 async function sendFindings(report) {
   const said = (state.said ||= {}), old = (d, n) => d < addDays(today, -n); for (const k in said) if (old(said[k].d, 45)) delete said[k];
   for (const [k, w, t, x] of findings(report)) if (!said[k]) said[k] = { d: today, w, t, x };
@@ -799,8 +808,9 @@ async function main() {
     const b = boards[d];
     if (!b.props.length && !b.lines?.length) continue;
     const sb = d <= today ? scoreboard(b) : null; save(f('boards', d + '.json'), b);
-    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); report[d].hits = gradeHits(b); report[d].strong = gradeStrong(b); report[d].sb = sb; report[d].best3 = gradeStrong(b, b.bp); report[d].pulled = gradeStrong(b, (b.bp || []).filter((x) => x.out)); report[d].longs = gradeLong(b); if (b.props.length) report[d].cuts = cuts(b, { books: DEFAULT_BOOKS, name: (p) => SPORTS[p.k]?.markets[p.m]?.label || p.m, skip: isYes }); if (report[d].cuts) { gradeBoosts(b, report[d].cuts); gradeGaps(b, report[d].cuts); } report[d].swing = gradePair(b, b.sw); report[d].duo = gradePair(b, b.du); report[d].first = d >= '2026-12-31' ? gradeFirst(b) : null; report[d].leads = d >= '2026-12-31' ? gradeLeads(b, d, sig.steps) : null; report[d].live = tallyLive(b.lc || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
+    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); report[d].hits = gradeHits(b); report[d].strong = gradeStrong(b); report[d].sb = sb; report[d].best3 = gradeStrong(b, b.bp); report[d].pulled = gradeStrong(b, (b.bp || []).filter((x) => x.out)); report[d].longs = gradeLong(b); if (b.props.length) report[d].cuts = cuts(b, { books: DEFAULT_BOOKS, name: (p) => SPORTS[p.k]?.markets[p.m]?.label || p.m, skip: isYes }); if (report[d].cuts) { gradeBoosts(b, report[d].cuts); gradeGaps(b, report[d].cuts); } report[d].swing = gradePair(b, b.sw); report[d].duo = gradePair(b, b.du); report[d].first = d >= '2026-12-31' ? gradeFirst(b) : null; report[d].leads = d >= '2026-12-31' ? gradeLeads(b, d, sig.steps) : null; report[d].lab = gradeLab(b, d, sig.steps, (state.lab ||= { rules: [] }).rules); report[d].live = tallyLive(b.lc || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
   }
+  await attempt('Pattern lab', async () => runLab(report));
   save(f('report.json'), report);
   Object.assign(sig, judge(report)); save(f('signals.json'), sig);
   { const med = (a) => Math.round(a.sort((x, y) => x - y)[a.length >> 1]), pk = [...dates].flatMap((d) => boards[d].pk || []); console.log(`Quote age, minutes: ${Object.entries(ages).map(([b, a]) => b + ' ' + med(a)).join(', ')}`); console.log(`Top plays logged: ${pk.length}, ${JSON.stringify(pk.reduce((o, x) => ((o[x.kind] = (o[x.kind] || 0) + 1), o), {}))}. Lagging: ${Object.values(lagging).flat().length}. Moves seen: ${JSON.stringify(sig.speed)}`); }
@@ -819,7 +829,7 @@ async function main() {
   for (const d of have) if (d < addDays(today, -KEEP_DAYS)) fs.rmSync(f('boards', d + '.json'));
   const wait = active.length ? boxQueue(active).filter((x) => x.pr < 40).length : 0;
   save(f('meta.json'), {
-    updated: iso(NOW), notes, news: Object.values(state.said || {}).filter((x) => x.d >= addDays(today, -2)).map(({ d, w, t, x }) => ({ d, w, t, x })), remaining, need: Math.round(needed()), fast: active.some((k) => events(k).some((e) => { const x = Date.parse(e.t) - NOW; return !e.dup && x > 0 && x < 3.1 * H; })) && thrift() < 2, backlog: wait, dates: have.filter((d) => d >= addDays(today, -KEEP_DAYS)),
+    updated: iso(NOW), notes, lab: state.lab || null, news: Object.values(state.said || {}).filter((x) => x.d >= addDays(today, -2)).map(({ d, w, t, x }) => ({ d, w, t, x })), remaining, need: Math.round(needed()), fast: active.some((k) => events(k).some((e) => { const x = Date.parse(e.t) - NOW; return !e.dup && x > 0 && x < 3.1 * H; })) && thrift() < 2, backlog: wait, dates: have.filter((d) => d >= addDays(today, -KEEP_DAYS)),
     books: Object.fromEntries(Object.entries(BOOKS).map(([k, b]) => [k, b.n])), defaultBooks: DEFAULT_BOOKS,
     sports: Object.fromEntries(Object.entries(SPORTS).map(([k, s]) => [k, s.name])),
     thr: Object.fromEntries(Object.entries(SPORTS).map(([k, s]) => [k, Object.fromEntries(Object.entries(s.markets).filter(([, x]) => x.thr && !x.as).map(([m, x]) => [m, x.thr]))])),

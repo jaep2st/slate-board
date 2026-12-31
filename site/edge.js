@@ -147,6 +147,34 @@ export function boostPlays(b, { book, pct, legs = 1, sport = 'all', lo = 2, hi =
   for (const w of all) { if (w.legs.filter((x) => used.has(x.id)).length > (legs === 1 ? 0 : Math.floor(legs / 3))) continue; w.legs.forEach((x) => used.add(x.id)); out.push(w); if (out.length >= (legs === 1 ? 5 : 3)) break; }
   return { plays: out, games: new Set(L.map((x) => x.e)).size };
 }
+/* ---------- Pattern facts, shared by the search, the updater and the page ---------- */
+const day = (d) => Date.parse(d + 'T12:00:00Z') / 864e5;
+/** The first search's three survivors, fixed on Dec 31 before the games that judge them. Do not change them. */
+export const LEADS = { dud: ['last game far past', 'under', 'odds -105 to +124'], cold: ['good season, cold now', 'home', 'minutes rising'], easy: ['season rate 60%+', 'easy opponent', 'minutes rising'] };
+/** One side of a prop as a bet, with every fact known before the game as a tag. Null when it can't be judged fairly. */
+export function tagBet(p, s, d, { books, steps, re = /./ }) {
+  if (p.nb < 4 || p.alt || p.fe || p.lv || p.off || p.inj || !(p.n >= 8) || !re.test(p.k)) return null;
+  const v = view(p, { books, side: s }); if (v.best == null || v.priceEv == null || v.priceEv > 0.07) return null; const o = dec(v.best); if (o < 1.4 || o > 4) return null;
+  const T = [], t = (c, n) => { if (c) T.push(n); }, sg = s ? -1 : 1, g = p.g || [], r10 = v.l10[1] >= 8 ? v.l10[0] / v.l10[1] : null, r5 = v.l5[1] >= 4 ? v.l5[0] / v.l5[1] : null, sr = v.season[1] >= 10 ? v.season[0] / v.season[1] : null, av = p.av, x = v.priceEv;
+  T.push(p.k.split('_').at(-1).toUpperCase(), 'stat:' + p.m.replace('player_', ''), s ? 'under' : 'over', 'book:' + v.book);
+  t(o < 1.7, 'odds under -143'); t(o >= 1.7 && o < 1.95, 'odds -143 to -106'); t(o >= 1.95 && o < 2.25, 'odds -105 to +124'); t(o >= 2.25, 'odds +125 and up');
+  t(x >= 0, 'good price'); t(x >= -0.02, 'fair price or better'); t(x < -0.05, '5%+ overpriced');
+  if (r10 != null) { t(r10 >= 0.7, 'hit 70%+ of last 10'); t(r10 <= 0.3, 'hit 30% or less of last 10'); } if (r5 != null) { t(r5 >= 0.8, 'hit 80%+ of last 5'); t(r5 <= 0.2, 'hit 20% or less of last 5'); }
+  if (sr != null) { t(sr >= 0.6, 'season rate 60%+'); t(sr <= 0.4, 'season rate 40% or less'); if (r5 != null) { t(sr >= 0.55 && r5 <= 0.4, 'good season, cold now'); t(sr <= 0.45 && r5 >= 0.6, 'poor season, hot now'); } }
+  if (av != null) { const c = (sg * (av - p.l)) / Math.max(1, p.l); t(c >= 0.12, 'average well past the line'); t(c <= -0.12, 'average well short of the line'); }
+  t(p.hm === true, 'home'); t(p.hm === false, 'away');
+  if (p.op) { const q = p.op.r / p.op.of, easy = s ? 1 - q : q; t(easy >= 0.7, 'easy opponent'); t(easy <= 0.3, 'tough opponent'); }
+  if (p.mn) { const m = p.mn[0] / p.mn[1]; t(m >= 1.08, 'minutes rising'); t(m <= 0.92, 'minutes falling'); t(p.mn[1] >= 32, '32+ minutes'); t(p.mn[1] < 24, 'under 24 minutes'); }
+  if (p.ms != null) { t(p.ms >= 0.15, 'teammates missing 15%+'); t(p.ms === 0, 'full team'); }
+  if (g[0]?.[0]) { const y = d.slice(0, 4), a = day(`${y}-${g[0][0]}`), rest = Math.round(day(d) - a); t(rest === 1, 'played yesterday'); t(rest >= 3 && rest < 12, '3+ days off'); const last = sg * (g[0][2] - p.l); t(last > 0.5 * p.l, 'last game far past'); t(last < -0.5 * p.l, 'last game far short'); }
+  if (g.length >= 8) { const xs = g.slice(0, 10).map((z) => z[2]), m = xs.reduce((q, z) => q + z, 0) / xs.length, sd = Math.sqrt(xs.reduce((q, z) => q + (z - m) ** 2, 0) / xs.length) / Math.max(1, m); t(sd < 0.35, 'steady player'); t(sd > 0.7, 'streaky player'); }
+  const sh = SHARP.map((k) => p.bk[k]).filter((z) => z?.[0] != null && z?.[1] != null).map((z) => { const a = 1 / dec(z[0]), c = 1 / dec(z[1]); return (s ? c : a) / (a + c); }); if (sh.length) { const e = (sh.reduce((q, z) => q + z, 0) / sh.length) * o - 1; t(e >= 0, 'sharp books say good'); t(e < -0.04, 'sharp books say bad'); }
+  { const im = Object.values(p.bk).filter((z) => z?.[s] != null).map((z) => 1 / dec(z[s])); if (im.length >= 4) t(Math.max(...im) - Math.min(...im) >= 0.06, 'books disagree'); }
+  t(p.ol?.length >= 2, 'several books use another line'); t(!!betterLine(p, s, { books: books, steps }), 'easier line somewhere');
+  if (p.k === 'basketball_nba') { t(p.m === 'player_points' && p.l >= 22, 'star line'); t(p.m === 'player_points' && p.l < 11, 'role player line'); }
+  const wd = new Date(d + 'T12:00:00Z').getUTCDay(); t(wd === 0 || wd === 6, 'weekend');
+  return { v, o, tags: T };
+}
 /** Paper test, fixed Dec 31: first basket, first goal and first touchdown bets on players who have scored first at least 1.5 times as often this season as the books' fair chance says. Found on Dec 26 to 30, so only later games count. */
 export function firstLead(b, books) {
   return b.props.flatMap((p) => { if (!/first_basket|first_goal$|1st_td/.test(p.m) || p.off || !p.f) return []; const n = p.sn ? p.sn[0] + p.sn[1] : 0; if (n < 10 || p.sn[0] / n < 1.5 * p.f) return [];
@@ -245,6 +273,7 @@ export function verdict(t) { // a dozen lists are checked every day, so a winner
 export function findings(report, since = LOCKED) {
   const L = {}, G = {}, add = (o, k, t) => { if (t) { o[k] ??= t.map(() => 0); t.forEach((x, i) => (o[k][i] += x)); } }, out = [];
   for (const [d, r] of Object.entries(report)) { if (d < since) continue; for (const [k, t] of Object.entries(r.sb || {})) add(L, k, t); for (const s of ['race', 'grade', 'gap', 'lead']) for (const [k, t] of Object.entries(r.cuts?.[s] || {})) add(G, s + '|' + k, t); }
+  for (const [d, r] of Object.entries(report)) if (d >= since) for (const [k, t] of Object.entries({ swing: r.swing, duo: r.duo, first: r.first, ...r.leads })) if (t?.[0]) { const [n, w, need, p] = t, l = n - w, win = w ? (p + l) / w : 0; add(L, k, [0, 0, 0, 0, n, w, need, p, w * win * win + l]); }
   const u = (x) => `${x > 0 ? '+' : ''}${x.toFixed(1)}u`;
   for (const [k, t] of Object.entries(L)) { if (!LISTS[k]) continue; const [w, say] = verdict(t), rec = `${t[5]}-${t[4] - t[5]}, ${u(t[7])}`;
     if (say === 'Making money') out.push([k + '+', 1, `${LISTS[k]}: making money`, `${rec} at 1 unit a bet. It passed the test, so slightly bigger bets are reasonable.`]);

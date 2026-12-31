@@ -285,3 +285,11 @@ test('under after a dud needs an under near even odds and a last game under half
   const go = (x) => gradeLeads({ props: [{ i: 'a', e: 'e', k: 'basketball_nba', m: 'player_points', l: 20.5, f: 0.52, q: 0.52, nb: 4, n: 10, sn: [9, 1], st: 1, av: 19, g: g(8), bk, res: 15, ...x }] }, '2026-12-31', {}).dud;
   assert.deepEqual(go({}), [1, 1, 0.5, 1]); assert.equal(go({ g: g(15) }), undefined); assert.equal(go({ res: 25 })[3], -1);
 });
+
+test('the pattern lab finds a planted edge, judges it only on later days, and drops a loser', async () => {
+  const S = await import('../scripts/scan.mjs'); let z = 7; const rnd = () => (z = (z * 16807) % 2147483647) / 2147483647, all = [];
+  for (let d = 1; d <= 10; d++) for (let i = 0; i < 300; i++) { const hit = rnd() < 0.2, tags = [rnd() < 0.5 ? 'home' : 'away', ...(hit ? ['gold'] : [])]; all.push({ d: `2027-01-${String(d).padStart(2, '0')}`, e: d + '|' + (i % 10), o: 2, p: 0.48, w: rnd() < (hit ? 0.66 : 0.46), tags }); }
+  const add = S.newRules(all, [], '2027-01-11'); assert.ok(add.length && add[0].t.includes('gold')); assert.equal(add[0].d, '2027-01-11');
+  const k = S.labKey(add[0].t), go = (t) => S.judgeRules([{ ...add[0] }], { '2027-01-05': { lab: { [k]: [999, 999, 500, 999, 999] } }, '2027-01-12': { lab: { [k]: t } } }, '2027-01-13')[0];
+  assert.equal(go([100, 60, 50, 20, 100]).st, 'test'); assert.equal(go([400, 240, 200, 80, 400]).st, 'won'); assert.equal(go([160, 70, 80, -20, 160]).st, 'out');
+});
