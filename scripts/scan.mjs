@@ -60,3 +60,9 @@ export function scan(first, second, fresh, log, sims = 30) {
   const P = search([...first, ...second], real, { min: 250, z: 2.5 }); log(`SCAN everything: ${P.keep.length} different mixes at 2.5 times the noise on all ${first.length + second.length}`);
   for (const f of P.keep.slice(0, 25)) log(`SCAN both [${f.names.join(' + ')}] ${line(f)} | half 1 ${line(J(f, first, real))} | half 2 ${line(J(f, second, real))} | Dec 26-30 ${line(J(f, fresh, real))}`);
 }
+/** The search's three survivors, fixed on Dec 31 before the games that judge them. Do not change them. */
+export const LEADS = { dud: ['last game far past', 'under', 'odds -105 to +124'], cold: ['good season, cold now', 'home', 'minutes rising'], easy: ['season rate 60%+', 'easy opponent', 'minutes rising'] };
+export function gradeLeads(b, d, steps) {
+  const all = bets(b, d, steps), o = {}; for (const [k, names] of Object.entries(LEADS)) { const xs = pick(all, names); if (xs.length) o[k] = xs.reduce((t, x) => [t[0] + 1, t[1] + +x.w, t[2] + 1 / x.o, t[3] + (x.w ? x.o - 1 : -1)], [0, 0, 0, 0]).map((x) => Math.round(x * 1e3) / 1e3); }
+  return o;
+}

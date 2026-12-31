@@ -279,3 +279,9 @@ test('the first scorer test needs ten games and a season rate 1.5 times the fair
   const p = (x) => ({ i: 'a', m: 'player_first_basket', l: 0.5, nb: 3, f: 0.1, sn: [5, 25], bk: { fanduel: [700, null], draftkings: [800, null], hardrock: [900, null] }, ...x }), go = (x) => Ed.firstLead({ props: [p(x)] }, ['fanduel', 'draftkings']);
   assert.equal(go({})[0].price, 800); assert.equal(go({ sn: [4, 26] }).length, 0); assert.equal(go({ sn: [2, 6] }).length, 0); assert.equal(go({ m: 'player_points' }).length, 0);
 });
+
+test('under after a dud needs an under near even odds and a last game under half the line', async () => {
+  const { gradeLeads } = await import('../scripts/scan.mjs'), g = (v) => [['12-29', 'X', v, 1], ...Array.from({ length: 9 }, (_, i) => ['12-0' + (i + 1), 'X', 21, 0])], bk = Object.fromEntries(['fanduel', 'draftkings', 'betmgm', 'betrivers'].map((k) => [k, [-120, 100]]));
+  const go = (x) => gradeLeads({ props: [{ i: 'a', e: 'e', k: 'basketball_nba', m: 'player_points', l: 20.5, f: 0.52, q: 0.52, nb: 4, n: 10, sn: [9, 1], st: 1, av: 19, g: g(8), bk, res: 15, ...x }] }, '2026-12-31', {}).dud;
+  assert.deepEqual(go({}), [1, 1, 0.5, 1]); assert.equal(go({ g: g(15) }), undefined); assert.equal(go({ res: 25 })[3], -1);
+});

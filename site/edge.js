@@ -177,7 +177,7 @@ export function tallyPlays(list) {
 /** Pick rules are frozen from this day, so every list's record from here on is a fair test. */
 export const LOCKED = '2026-12-30';
 /** The lists on the scoreboard. Each is judged on every pick it showed, at the price when it first showed. */
-export const LISTS = { prices: 'Best prices', best: 'Best by stats', strong: 'Strong plays', both: 'On both lists', steady: 'Steady', value: 'Value', hits: 'Hit rates', needles: 'Needles', big: 'Big plays', lines: 'Game lines', card: 'Daily phone picks', live: 'Live calls', swing: 'Big swing', duo: 'Two-leg boosts', first: 'First scorer test' };
+export const LISTS = { prices: 'Best prices', best: 'Best by stats', strong: 'Strong plays', both: 'On both lists', steady: 'Steady', value: 'Value', hits: 'Hit rates', needles: 'Needles', big: 'Big plays', lines: 'Game lines', card: 'Daily phone picks', live: 'Live calls', swing: 'Big swing', duo: 'Two-leg boosts', first: 'First scorer test', dud: 'Under after a dud', cold: 'Cold, but playing more', easy: 'Easy matchup, playing more' };
 /** Totals for one list: [checked at the close, sum, sum of squares, beat it, graded, won, break-even wins, profit, profit squared]. */
 export function listTotals(xs) {
   const t = [0, 0, 0, 0, 0, 0, 0, 0, 0]; for (const x of xs) { if (x.clv != null) { t[0]++; t[1] += x.clv; t[2] += x.clv ** 2; if (x.clv > 0) t[3]++; } if (x.r === 'win' || x.r === 'loss') { const w = x.r === 'win', u = w ? dec(x.price) - 1 : -1; t[4]++; t[5] += +w; t[6] += 1 / dec(x.price); t[7] += u; t[8] += u * u; } } return t;
