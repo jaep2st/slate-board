@@ -322,3 +322,9 @@ test('same-game parlay chance allows for legs that move together, and the price 
   assert.ok(Math.abs(Ed.jointChance([a, c], corr) - 0.25) < 1e-9); assert.ok(Math.abs(Ed.jointChance([a, b], corr) - (0.25 + Math.asin(0.4) / (2 * Math.PI))) < 0.004);
   assert.ok(Ed.jointChance([a, { ...b, s: 1 }], corr) < 0.2); assert.ok(Math.abs(0.2 * Ed.boosted(Ed.sgpFloor(0.2, 50), 50) - 1.05) < 1e-9);
 });
+
+test('long shots with more for than against stay between +200 and +300', () => {
+  const bk = (o) => Object.fromEntries(['fanduel', 'draftkings', 'pinnacle', 'novig'].map((k) => [k, [o, -Math.round(o * 1.3)]])), g = (n) => Array.from({ length: 10 }, (_, i) => ['12-0' + i, 'X', i < n ? 25 : 10, 0]), p = (o, n) => ({ i: 'a', e: 'e', k: 'basketball_nba', m: 'player_points', p: 'A', tm: 'X', l: 20.5, f: 0.3, q: 0.4, nb: 4, n: 20, sn: [n * 2, 20 - n * 2], st: 1, av: n > 5 ? 24 : 12, g: g(n), bk: bk(o) });
+  const go = (o, n) => Ed.longFor({ ev: { e: { k: 'basketball_nba', t: '2099-01-01T00:00:00Z' } }, props: [p(o, n)], lines: [] }, ['fanduel', 'draftkings']).length;
+  assert.equal(go(240, 8), 1); assert.equal(go(240, 1), 0); assert.equal(go(320, 8), 0); assert.equal(go(150, 8), 0);
+});
