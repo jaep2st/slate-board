@@ -80,7 +80,7 @@ function best(q, k, m, books, steps, sl, lag, ok) {
  * sharp books on the same side, and history that doesn't disagree. Kinds of play that keep losing to the closing price are held back.
  */
 export function topPlays(b, { books, sig = {}, now = Date.now(), shadow = false } = {}) {
-  const all = [], open = (id) => { const e = b.ev[id]; return e && !e.st && Date.parse(e.t) > now; }, fresh = (at) => now - Date.parse(at) < 2.5 * 36e5, push = (x, base) => { const held = !!sig.kinds?.[base.kind]?.off; if (!held || shadow) all.push({ ...x, ...base, held, units: 0.25 }); };
+  const all = [], open = (id) => { const e = b.ev[id]; return e && !e.st && Date.parse(e.t) > now; }, fresh = (at) => now - Date.parse(at) < 2.5 * 36e5, push = (x, base) => { const held = !!sig.kinds?.[base.kind]?.off; if (!held || shadow) all.push({ ...x, ...base, held, units: 0.5 }); };
   for (const p of b.props) {
     if (p.off || p.lv || p.alt || p.fe || p.inj || p.to || !p.tm || p.lu?.[0] === 'bench' || p.n < 10 || p.q == null || p.f == null || p.nb + (p.ol?.length || 0) < 5 || !open(p.e) || !fresh(p.at)) continue;
     const q = quotes(p), x = best(q, p.k, p.m, books, sig.steps, p.sl, b.ev[p.e].lag, (y) => (y.s ? p.f - p.q : p.q - p.f) >= 0); if (!x) continue;
