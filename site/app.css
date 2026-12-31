@@ -163,3 +163,4 @@ dialog{transition:transform .22s cubic-bezier(.2,.9,.3,1)}dialog.drag{transition
 .pbk,.pbn{list-style:none;margin:0;padding:0}.pbk li{display:flex;gap:14px;padding:14px 16px}.pbk li+li,.pbn li+li{border-top:1px solid var(--line)}.pbk li>b{flex:none;width:30px;height:30px;display:grid;place-items:center;border-radius:50%;background:var(--gobg);color:var(--go)}.pbk li>span>b{display:block;font-size:17px}.pbk li>span>span{display:block;margin-top:3px;color:var(--dim);font-size:15px;line-height:1.45}.pbk li>span>span b{color:var(--ink)}.pbn li{padding:12px 16px;font-size:15px;line-height:1.45}.see.inl{display:inline;min-height:0;padding:0;font-size:inherit}
 
 .item.hrow2{display:flex;align-items:center;gap:14px}.hrow2>span:first-child{flex:1;min-width:0}.hrow2 .name,.hrow2 .m.full{white-space:normal;overflow:visible}.hrow2 .hit{flex:none;text-align:right}.hrow2:disabled{opacity:.6}
+button.wrow{width:100%;text-align:left}

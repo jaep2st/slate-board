@@ -228,6 +228,13 @@ export const RACE = {
   'Hot at plus money, fair price or better': (x) => x.l10 >= 0.7 && x.d >= 2 && x.ev >= -0.01,
   'Price 2%+ better than fair': (x) => x.ev >= 0.02 && x.ev <= 0.1,
 };
+const raceFacts = (p, side, v, s) => { const pos = p.op ? p.op.r / p.op.of : null; return { side, ev: v.priceEv, net: s ? s.net : -99, l10: v.l10?.[1] >= 8 ? v.l10[0] / v.l10[1] : 0, season: v.season?.[1] >= 10 ? v.season[0] / v.season[1] : 0, d: dec(v.best), match: pos != null && (side ? pos <= 1 / 3 : pos >= 2 / 3) }; };
+/** Open bets that fit a race formula right now, by the same rules it is judged by. */
+export function raceNow(b, name, { books, skip = () => false }) {
+  const out = []; for (const p of b.props) { if (p.lv || p.off || p.fe || p.inj || p.alt || p.nb < 4 || p.f == null) continue;
+    for (const side of skip(p) ? [0] : [0, 1]) { const v = view(p, { books, side }); if (v.best == null || v.priceEv == null || v.priceEv > 0.15) continue; const d = dec(v.best); if (d < 1.5 || d > 2.5) continue; if (RACE[name](raceFacts(p, side, v, score(b, v)))) out.push({ p, s: side, price: v.best, bk: v.book, x: v.priceEv }); } }
+  return out;
+}
 /**
  * Every finished prop, both sides, as if bet at the best last price before the game, sorted into groups to see what wins.
  * Betting everything loses the books' cut, so a group only matters if it beats zero. -200 to +150 unless the group is about odds.
@@ -246,7 +253,7 @@ export function cuts(b, { books, name = (p) => p.m, skip = () => false } = {}) {
       const good = v.priceEv >= 0, over = v.priceEv <= -0.02, q = { ...p, res: null }, s = score(b, { ...v, p: q }), hit = v.l10?.[1] >= 8 ? v.l10[0] / v.l10[1] : null;
       go('price', good ? 'Good price' : over ? (v.priceEv <= -0.05 ? '5%+ overpriced' : '2-5% overpriced') : 'Fair price');
       go('side', side ? 'Unders' : 'Overs'); go('sport', p.k + '|' + side); go('type', p.k + '|' + name(p) + '|' + side);
-      const pos = p.op ? p.op.r / p.op.of : null, x = { side, ev: v.priceEv, net: s ? s.net : -99, l10: hit ?? 0, season: v.season?.[1] >= 10 ? v.season[0] / v.season[1] : 0, d, match: pos != null && (side ? pos <= 1 / 3 : pos >= 2 / 3) };
+      const x = raceFacts(p, side, v, s);
       for (const n in RACE) if (!p.inj && RACE[n](x)) go('race', n);
       if (hit != null) go('hit', hit >= 0.8 ? '80%+ of last 10' : hit >= 0.6 ? '60-70%' : hit >= 0.4 ? '40-50%' : 'Under 40%');
       if (s) go('score', s.net >= 5 ? 'Score +5 or better' : s.net >= 3 ? 'Score +3 or +4' : s.net >= 1 ? 'Score +1 or +2' : 'Score 0 or below');
