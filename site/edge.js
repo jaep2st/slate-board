@@ -175,6 +175,13 @@ export function tagBet(p, s, d, { books, steps, re = /./ }) {
   const wd = new Date(d + 'T12:00:00Z').getUTCDay(); t(wd === 0 || wd === 6, 'weekend');
   return { v, o, tags: T };
 }
+/** Paper test, fixed Dec 31: player stats at +250 or longer where a sharp book with both sides posted says his book pays too much. Scorer bets are left out, since they lost even then. */
+export function misLong(b, books) {
+  return b.props.flatMap((p) => { if (p.off || p.lv || p.inj || /first|1st|last|_td|goal(?!_?s?_against)|double|scorer/.test(p.m) && !/shots_on_goal/.test(p.m)) return [];
+    const o = books.filter((k) => p.bk[k]?.[0] != null).map((k) => [k, p.bk[k][0]]).sort((x, y) => dec(y[1]) - dec(x[1]))[0]; if (!o || dec(o[1]) < 3.5) return [];
+    const f = SHARP.map((k) => p.bk[k]).filter((x) => x?.[0] != null && x[1] != null).map((x) => [1 / dec(x[0]), 1 / dec(x[1])]).filter(([a, c]) => a + c > 0.97 && a + c < 1.12).map(([a, c]) => a / (a + c)); if (!f.length) return [];
+    const fair = f.reduce((a, x) => a + x, 0) / f.length, ev = fair * dec(o[1]) - 1; return ev >= 0 ? [{ id: p.i, p, bk: o[0], price: o[1], ev, fair }] : []; });
+}
 /** Paper test, fixed Dec 31: first basket, first goal and first touchdown bets on players who have scored first at least 1.5 times as often this season as the books' fair chance says. Found on Dec 26 to 30, so only later games count. */
 export function firstLead(b, books) {
   return b.props.flatMap((p) => { if (!/first_basket|first_goal$|1st_td/.test(p.m) || p.off || !p.f) return []; const n = p.sn ? p.sn[0] + p.sn[1] : 0; if (n < 10 || p.sn[0] / n < 1.5 * p.f) return [];
@@ -205,7 +212,7 @@ export function tallyPlays(list) {
 /** Pick rules are frozen from this day, so every list's record from here on is a fair test. */
 export const LOCKED = '2026-12-30';
 /** The lists on the scoreboard. Each is judged on every pick it showed, at the price when it first showed. */
-export const LISTS = { prices: 'Best prices', best: 'Best by stats', strong: 'Strong plays', both: 'On both lists', steady: 'Steady', value: 'Value', hits: 'Hit rates', needles: 'Needles', big: 'Big plays', lines: 'Game lines', card: 'Daily phone picks', live: 'Live calls', swing: 'Big swing', duo: 'Two-leg boosts', first: 'First scorer test', dud: 'Under after a dud', cold: 'Cold, but playing more', easy: 'Easy matchup, playing more' };
+export const LISTS = { prices: 'Best prices', best: 'Best by stats', strong: 'Strong plays', both: 'On both lists', steady: 'Steady', value: 'Value', hits: 'Hit rates', needles: 'Needles', big: 'Big plays', lines: 'Game lines', card: 'Daily phone picks', live: 'Live calls', swing: 'Big swing', duo: 'Two-leg boosts', first: 'First scorer test', dud: 'Under after a dud', cold: 'Cold, but playing more', easy: 'Easy matchup, playing more', mis: 'Mispriced long shots' };
 /** Totals for one list: [checked at the close, sum, sum of squares, beat it, graded, won, break-even wins, profit, profit squared]. */
 export function listTotals(xs) {
   const t = [0, 0, 0, 0, 0, 0, 0, 0, 0]; for (const x of xs) { if (x.clv != null) { t[0]++; t[1] += x.clv; t[2] += x.clv ** 2; if (x.clv > 0) t[3]++; } if (x.r === 'win' || x.r === 'loss') { const w = x.r === 'win', u = w ? dec(x.price) - 1 : -1; t[4]++; t[5] += +w; t[6] += 1 / dec(x.price); t[7] += u; t[8] += u * u; } } return t;
@@ -281,7 +288,7 @@ export function verdict(t) { // a dozen lists are checked every day, so a winner
 export function findings(report, since = LOCKED) {
   const L = {}, G = {}, add = (o, k, t) => { if (t) { o[k] ??= t.map(() => 0); t.forEach((x, i) => (o[k][i] += x)); } }, out = [];
   for (const [d, r] of Object.entries(report)) { if (d < since) continue; for (const [k, t] of Object.entries(r.sb || {})) add(L, k, t); for (const s of ['race', 'grade', 'gap', 'lead']) for (const [k, t] of Object.entries(r.cuts?.[s] || {})) add(G, s + '|' + k, t); }
-  for (const [d, r] of Object.entries(report)) if (d >= since) for (const [k, t] of Object.entries({ swing: r.swing, duo: r.duo, first: r.first, ...r.leads })) if (t?.[0]) { const [n, w, need, p] = t, l = n - w, win = w ? (p + l) / w : 0; add(L, k, [0, 0, 0, 0, n, w, need, p, w * win * win + l]); }
+  for (const [d, r] of Object.entries(report)) if (d >= since) for (const [k, t] of Object.entries({ swing: r.swing, duo: r.duo, first: r.first, mis: r.mis, ...r.leads })) if (t?.[0]) { const [n, w, need, p] = t, l = n - w, win = w ? (p + l) / w : 0; add(L, k, [0, 0, 0, 0, n, w, need, p, w * win * win + l]); }
   const u = (x) => `${x > 0 ? '+' : ''}${x.toFixed(1)}u`;
   for (const [k, t] of Object.entries(L)) { if (!LISTS[k]) continue; const [w, say] = verdict(t), rec = `${t[5]}-${t[4] - t[5]}, ${u(t[7])}`;
     if (say === 'Making money') out.push([k + '+', 1, `${LISTS[k]}: making money`, `${rec} at 1 unit a bet. It passed the test, so slightly bigger bets are reasonable.`]);

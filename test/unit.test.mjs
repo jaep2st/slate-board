@@ -299,3 +299,8 @@ test('open matches for a race formula follow the rule it is graded by', () => {
   const go = (n, x) => Ed.groupNow({ ev: { e: { k: p.k, t: '2099-01-01T00:00:00Z' } }, props: [{ ...p, ...x }], lines: [] }, 'race', n, { books: ['fanduel'] });
   assert.equal(go('Overs, hot (70%+), fair price or better')[0].s, 0); assert.equal(go('Unders, hot (70%+), fair price or better').length, 0); assert.equal(go('Overs, hot (70%+), fair price or better', { inj: ['Out'] }).length, 0); assert.equal(go('Any overs at a good price', { f: 0.4 }).length, 0);
 });
+
+test('mispriced long shots need a two-sided sharp price and skip scorer bets', () => {
+  const p = { i: 'a', m: 'player_threes', l: 4.5, bk: { fanduel: [600, null], novig: [450, -520] } }, go = (x) => Ed.misLong({ props: [{ ...p, ...x }] }, ['fanduel']).length;
+  assert.equal(go({}), 1); assert.equal(go({ bk: { fanduel: [400, null], novig: [450, -520] } }), 0); assert.equal(go({ bk: { fanduel: [600, null], novig: [450, null] } }), 0); assert.equal(go({ m: 'player_goals_2plus' }), 0); assert.equal(go({ m: 'player_shots_on_goal' }), 1);
+});
