@@ -164,3 +164,4 @@ dialog{transition:transform .22s cubic-bezier(.2,.9,.3,1)}dialog.drag{transition
 
 .item.hrow2{display:flex;align-items:center;gap:14px}.hrow2>span:first-child{flex:1;min-width:0}.hrow2 .name,.hrow2 .m.full{white-space:normal;overflow:visible}.hrow2 .hit{flex:none;text-align:right}.hrow2:disabled{opacity:.6}
 button.wrow{width:100%;text-align:left}
+.bo4{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bo4 .pick1{margin:0}.bkn{color:var(--ink);font-weight:600}
