@@ -21,7 +21,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { SPORTS, DEFAULT_BOOKS } from './config.mjs';
 import { buildIndex, findLog, statValue, readEvent, absences, missingShare, norm, etDate, r3, hitModel, toMinutes } from './lib.mjs';
-import { cuts, RACE, topPlays, closing, boostPlays, grade, quotes, market, lineGap, score } from '../site/edge.js';
+import { cuts, RACE, topPlays, closing, boostPlays, grade, quotes, market, lineGap, score, betterLine } from '../site/edge.js';
 import { view, dec } from '../site/core.js';
 
 const PUB = process.env.PUB || 'pub', STORE = process.env.STORE || 'past/odds.bin', secret = () => crypto.createHash('sha256').update('slate-past:' + KEY).digest();
@@ -104,6 +104,22 @@ function boostDays() {
       boostPlays(b, { book, pct: 30, legs: 3, lo: 2, hi: 6, sig: sigs(), now }).plays.forEach((w, i) => { if (!i) settle(`${when} best 3-leg of the day`, d, w); settle(`${when} three best 3-legs of the day`, d, w); }); } }
   for (const [g, t] of Object.entries(B).sort()) { const c = Object.values(t), n = c.reduce((a, x) => a + x[0], 0), u = c.reduce((a, x) => a + x[1], 0), m = u / n, se = Math.sqrt(c.reduce((a, x) => a + (x[1] - m * x[0]) ** 2, 0)) / n, sum = (i) => c.reduce((a, x) => a + x[i], 0) / n * 100; console.log(`RESULT: BOOST ${g.padEnd(50)} ${n} bets, ${c.length} groups, boosted ${(m * 100).toFixed(1)}% +-${(se * 100).toFixed(1)}, unboosted ${sum(2).toFixed(1)}%, won ${sum(3).toFixed(1)}%, finder expected ${sum(4).toFixed(1)}%`); }
 }
+/**
+ * What parlays are worth by the kind of leg. For one book on one night this is the exact average over every possible parlay with legs from different games, so no lucky pick can sway it. Errors are by night.
+ */
+function parlays() {
+  const P = {}, put = (g, d, x) => { const t = ((P[g] ??= {})[d] ??= [0, 0]); t[0]++; t[1] += x; }, sym = (xs, k) => { const e = [1, ...Array(k).fill(0)]; for (const x of xs) for (let i = k; i > 0; i--) e[i] += e[i - 1] * x; return e[k]; };
+  for (const [key, b] of Object.entries(days)) { const [when, d] = key.split('|');
+    for (const book of DEFAULT_BOOKS) { const G = {}, leg = (g, e, w, o) => { const x = ((G[g] ??= {})[e] ??= [0, 0, 0]); x[0]++; x[1] += w ? o : 0; x[2] += +w; };
+      for (const p of b.props) { if (typeof p.res !== 'number' || p.res === p.l || p.nb < 4) continue;
+        for (const side of [0, 1]) { const v = view(p, { books: [book], side }); if (v.best == null || v.priceEv == null || v.priceEv > 0.07) continue; const o = dec(v.best), w = p.res > p.l === !side, x = v.priceEv, hot = v.l10?.[1] >= 8 && v.l10[0] / v.l10[1] >= 0.8;
+          if (o >= 1.5 && o <= 2.5) { leg('any prop', p.e, w, o); leg(x >= 0 ? 'good price (B)' : x > -0.02 ? 'fair (C)' : x > -0.05 ? 'overpriced (D)' : 'badly overpriced (F)', p.e, w, o); if (hot) leg('hot 80%+', p.e, w, o); if (hot && x >= -0.02) leg('hot 80%+ at a fair price', p.e, w, o); }
+          if (o >= 1.2 && o < 1.5) leg('heavy favorites -500 to -200', p.e, w, o); if (o > 2.5 && o <= 4) { leg('longer legs +150 to +300', p.e, w, o); if (x >= 0) leg('longer legs at a good price', p.e, w, o); }
+          const g = betterLine(p, side, { books: [book], steps: sigs().steps }); if (g && p.res !== g.l) leg('better line at a good price', p.e, p.res > g.l === !side, dec(g.price)); } }
+      for (const [g, es] of Object.entries(G)) { const v = Object.values(es); for (const k of [1, 2, 3, 4]) { if (v.length < k) continue; const n = sym(v.map((x) => x[0]), k), m = sym(v.map((x) => x[1]), k) / n, hit = sym(v.map((x) => x[2]), k) / n;
+        for (const [nm, bst] of [['', 0], [' +30% boost', 0.3], [' +50% boost', 0.5]]) { if (bst && !/good price|fair \(C\)/.test(g)) continue; for (const z of [when, 'both', 'half ' + (d < '2026-12-04' ? 1 : 2)]) put(`${g} | ${k} leg${nm} | ${z}`, d, (1 + bst) * m - bst * hit - 1); } } } } }
+  for (const [g, t] of Object.entries(P).sort()) { const c = Object.values(t), n = c.reduce((a, x) => a + x[0], 0), m = c.reduce((a, x) => a + x[1], 0) / n, se = Math.sqrt(c.reduce((a, x) => a + (x[1] - m * x[0]) ** 2, 0)) / n; console.log(`RESULT: PARLAY ${g.padEnd(58)} ${(m * 100).toFixed(1)}% +-${(se * 100).toFixed(1)} nights ${c.length}`); }
+}
 async function test() {
   const past = fs.existsSync(STORE) ? open(fs.readFileSync(STORE)) : { ids: {}, odds: {} }, bag = EARLY ? (past.early ??= {}) : past.odds, db = Object.fromEntries(Object.keys(PLAN).map((k) => [k, Object.values(JSON.parse(zlib.gunzipSync(fs.readFileSync(`${PUB}/data/db/${k}.json.gz`))).ev)]));
   const pick = (k) => db[k].filter((e) => e.p?.length && !e.dup && etDate(e.t) >= PLAN[k].from && etDate(e.t) < UNTIL).map((e) => [crypto.createHash('md5').update(k + e.id).digest('hex'), e]).sort((x, y) => (x[0] < y[0] ? -1 : 1)).map((x) => x[1]); // a fixed shuffle, so games are not hand picked
@@ -137,7 +153,7 @@ async function test() {
   }
   console.log(`RESULT: ${nG} games, ${props} props, ${noRes} without a result, ${thin} with under 10 past games`);
   if (EARLY || LISTS) for (const [k, t] of Object.entries(tally).sort()) { const se = (s, q, n) => (Math.sqrt(Math.max(0, q / n - (s / n) ** 2) / n) * 100).toFixed(1); console.log(`RESULT: FOLLOW ${k.padEnd(46)} ${t.n ? `against late fair ${((t.s / t.n) * 100).toFixed(1)}% +-${se(t.s, t.q, t.n)} on ${t.n};` : ''} ${t.g ? `return ${((t.p / t.g) * 100).toFixed(1)}% +-${se(t.p, t.pq, t.g)} on ${t.g}, won ${((t.w / t.g) * 100).toFixed(1)} needed ${((t.i / t.g) * 100).toFixed(1)}` : ''}`); }
-  if (LISTS) return boostDays();
+  if (LISTS) { boostDays(); return parlays(); }
   const show = (title, S, only) => { for (const s of only || Object.keys(S)) { if (!S[s]) continue; console.log(`RESULT: == ${title} / ${s}`); for (const [k, t] of Object.entries(S[s]).filter(([, t]) => t[0] >= (s === 'race' ? 1 : 20)).sort((x, y) => y[1][3] / y[1][0] - x[1][3] / x[1][0])) console.log(`RESULT:   ${k.padEnd(46)} ${say(t)}`); } };
   show('ALL', all); show('first half', half[0], ['race', 'mix', 'side', 'price']); show('second half', half[1], ['race', 'mix', 'side', 'price']); for (const k in bySport) show(k, bySport[k], ['race', 'mix', 'side']);
 }
