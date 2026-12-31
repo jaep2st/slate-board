@@ -315,3 +315,10 @@ test('a neutral-site game listed twice is kept once, and real names in brackets 
   assert.deepEqual(x.gone, ['2']); assert.equal(x.kept.length, 2); assert.equal(L.plainTeam('Miami (OH)'), 'Miami (OH)');
   assert.equal(L.dropTwins([r(1, 'A', 'B', '2026-07-01T17:00:00Z', 5), r(2, 'A', 'B', '2026-07-01T23:00:00Z', 5)], 1.5).gone.length, 0);
 });
+
+test('same-game parlay chance allows for legs that move together, and the price floor follows the boost', () => {
+  const L3 = (m, tm, n, s = 0) => ({ k: 'hockey_nhl', m: 'player_' + m, s, fair: 0.5, p: { p: n, tm } }), corr = { hockey_nhl: { 'm|points|points': 0.4, 'o|goalie_saves|shots_on_goal': 0.2 } };
+  const a = L3('points', 'X', 'A'), b = L3('points', 'X', 'B'), c = L3('points', 'Y', 'C');
+  assert.ok(Math.abs(Ed.jointChance([a, c], corr) - 0.25) < 1e-9); assert.ok(Math.abs(Ed.jointChance([a, b], corr) - (0.25 + Math.asin(0.4) / (2 * Math.PI))) < 0.004);
+  assert.ok(Ed.jointChance([a, { ...b, s: 1 }], corr) < 0.2); assert.ok(Math.abs(0.2 * Ed.boosted(Ed.sgpFloor(0.2, 50), 50) - 1.05) < 1e-9);
+});
