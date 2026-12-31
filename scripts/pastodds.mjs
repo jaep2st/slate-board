@@ -23,7 +23,7 @@ import { SPORTS, DEFAULT_BOOKS } from './config.mjs';
 import { buildIndex, findLog, statValue, readEvent, absences, missingShare, norm, etDate, r3, hitModel, toMinutes } from './lib.mjs';
 import { cuts, RACE, topPlays, closing, boostPlays, grade, quotes, market, lineGap, score, betterLine } from '../site/edge.js';
 import { view, dec } from '../site/core.js';
-import { bets, scan } from './scan.mjs';
+import { bets, scan, longFacts, longSay } from './scan.mjs';
 
 const PUB = process.env.PUB || 'pub', STORE = process.env.STORE || 'past/odds.bin', secret = () => crypto.createHash('sha256').update('slate-past:' + KEY).digest();
 const seal = (o) => { const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', secret(), iv), d = Buffer.concat([c.update(zlib.gzipSync(JSON.stringify(o))), c.final()]); return Buffer.concat([iv, c.getAuthTag(), d]); };
@@ -156,7 +156,8 @@ async function test() {
   }
   console.log(`RESULT: ${nG} games, ${props} props, ${noRes} without a result, ${thin} with under 10 past games`);
   if (EARLY || LISTS) for (const [k, t] of Object.entries(tally).sort()) { const se = (s, q, n) => (Math.sqrt(Math.max(0, q / n - (s / n) ** 2) / n) * 100).toFixed(1); console.log(`RESULT: FOLLOW ${k.padEnd(46)} ${t.n ? `against late fair ${((t.s / t.n) * 100).toFixed(1)}% +-${se(t.s, t.q, t.n)} on ${t.n};` : ''} ${t.g ? `return ${((t.p / t.g) * 100).toFixed(1)}% +-${se(t.p, t.pq, t.g)} on ${t.g}, won ${((t.w / t.g) * 100).toFixed(1)} needed ${((t.i / t.g) * 100).toFixed(1)}` : ''}`); }
-  if (LISTS) { boostDays(); parlays(); const st = sigs().steps, get = (h) => Object.entries(days).filter(([key]) => key.startsWith('late|') && (key.split('|')[1] < '2026-12-04') === (h === 1)).flatMap(([key, b]) => bets(b, key.split('|')[1], st));
+  if (LISTS) { boostDays(); { const T = {}; for (const [key, b] of Object.entries(days)) { const [w, d] = key.split('|'); longFacts(b, (g, e, u) => { for (const z of w === 'late' ? ['', d < '2026-12-04' ? ' | half 1' : ' | half 2'] : [' | five hours before']) { const t = ((T[g + z] ??= {})[e] ??= [0, 0, 0]); t[0]++; t[1] += u; t[2] += +(u > 0); } }); } longSay(T, (t) => console.log('RESULT: ' + t)); return; }
+      parlays(); const st = sigs().steps, get = (h) => Object.entries(days).filter(([key]) => key.startsWith('late|') && (key.split('|')[1] < '2026-12-04') === (h === 1)).flatMap(([key, b]) => bets(b, key.split('|')[1], st));
       const fresh = fs.readdirSync(`${PUB}/data/boards`).filter((x) => x >= '2026-12-26' && x < '2026-12-31').flatMap((x) => bets(JSON.parse(fs.readFileSync(`${PUB}/data/boards/${x}`)), x.slice(0, 10), st)); return scan(get(1), get(2), fresh, (t) => console.log('RESULT: ' + t)); }
   const show = (title, S, only) => { for (const s of only || Object.keys(S)) { if (!S[s]) continue; console.log(`RESULT: == ${title} / ${s}`); for (const [k, t] of Object.entries(S[s]).filter(([, t]) => t[0] >= (s === 'race' ? 1 : 20)).sort((x, y) => y[1][3] / y[1][0] - x[1][3] / x[1][0])) console.log(`RESULT:   ${k.padEnd(46)} ${say(t)}`); } };
   show('ALL', all); show('first half', half[0], ['race', 'mix', 'side', 'price']); show('second half', half[1], ['race', 'mix', 'side', 'price']); for (const k in bySport) show(k, bySport[k], ['race', 'mix', 'side']);

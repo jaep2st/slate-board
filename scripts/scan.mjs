@@ -1,5 +1,6 @@
 // A wide search for patterns, with a luck check. Patterns are found on one set of games and judged on games they never saw.
-import { tagBet, LEADS } from '../site/edge.js';
+import { view, dec } from '../site/core.js';
+import { tagBet, LEADS, intel } from '../site/edge.js';
 import { DEFAULT_BOOKS } from './config.mjs';
 
 const TWO = /basketball_nba|hockey_nhl/;
@@ -54,3 +55,11 @@ export function judgeRules(rules, report, today) {
     r.n = t.slice(0, 4); const st = (n >= 150 && m < 0) || (age > 60 && m < se) ? 'out' : n >= 300 && m > 3 * se ? 'won' : r.st === 'won' && m > se ? 'won' : 'test'; if (st !== r.st) { r.st = st; r.on = today; } }
   return rules;
 }
+/** Long shots split by facts for and against. Fixed on Dec 31 from Dec 26 to 30, before it was run on the past games. */
+export function longFacts(b, put) {
+  for (const p of b.props) { if (typeof p.res !== 'number' || p.res === p.l || p.off || p.lv || b.ev[p.e]?.late === 'live') continue;
+    for (const s of [0, 1]) { const v = view(p, { books: DEFAULT_BOOKS, side: s }); if (v.best == null) continue; const o = dec(v.best); if (o < 3 || (s && /first|1st|last|_td|scorer|double/.test(p.m))) continue;
+      let f; try { f = intel(b, { ...v, p: { ...p, res: null } }); } catch { continue; } const net = f.reduce((a, x) => a + Math.sign(x[0]), 0), u = p.res > p.l === !s ? o - 1 : -1, sc = /first|1st|last|_td|goal/.test(p.m) && !/shots_on|saves/.test(p.m), band = o < 4 ? '+200 to +300' : o < 6 ? '+300 to +500' : 'longer';
+      put('all long shots', p.e, u); put(net > 0 ? 'more for' : net === 0 ? 'even' : 'more against', p.e, u); put(`${net > 0 ? 'more for' : 'not more for'}, ${band}`, p.e, u); if (net > 0) { put(`more for, ${sc ? 'scorers' : 'player stats'}`, p.e, u); if (o < 4) put(`more for, +200 to +300, ${sc ? 'scorers' : 'player stats'}`, p.e, u); if (net >= 2) put('2+ more for', p.e, u); if (v.priceEv != null) put(`more for, ${v.priceEv >= 0 ? 'good price' : v.priceEv >= -0.05 ? 'close to fair' : '5%+ overpriced'}`, p.e, u); } } }
+}
+export function longSay(T, log) { for (const [k, t] of Object.entries(T).sort()) { const v = Object.values(t), n = v.reduce((a, x) => a + x[0], 0), m = v.reduce((a, x) => a + x[1], 0) / n; log(`LONG ${k.padEnd(48)} ${v.reduce((a, x) => a + x[2], 0)}/${n} ${(m * 100).toFixed(1)}% +-${((100 * Math.sqrt(v.reduce((a, x) => a + (x[1] - m * x[0]) ** 2, 0))) / n).toFixed(1)}`); } }
