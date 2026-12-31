@@ -147,6 +147,17 @@ export function boostPlays(b, { book, pct, legs = 1, sport = 'all', lo = 2, hi =
   for (const w of all) { if (w.legs.filter((x) => used.has(x.id)).length > (legs === 1 ? 0 : Math.floor(legs / 3))) continue; w.legs.forEach((x) => used.add(x.id)); out.push(w); if (out.length >= (legs === 1 ? 5 : 3)) break; }
   return { plays: out, games: new Set(L.map((x) => x.e)).size };
 }
+/** One two-leg parlay a day at +400 to +2500, legs from different games, best of his books. Three and four legs went 3 for 58 and 0 for 50 on past nights, so two is the limit. */
+export const bigSwing = (b, { books, ...o }) => bestPair(b, books, { ...o, pct: 0, lo: 5, hi: 26 });
+/** The same idea with a 30% boost at +100 to +500, kept as a paper test beside the single boosts. */
+export const boostPair = (b, { books, ...o }) => bestPair(b, books, { ...o, pct: 30, lo: 2, hi: 6 });
+const bestPair = (b, books, o) => onePair({ ...b, props: b.props.filter((p) => TESTED.includes(p.k)) }, books, o) || onePair(b, books, o); // the sports the past test covered come first
+const onePair = (b, books, o) => books.flatMap((book) => boostPlays(b, { ...o, book, legs: 2 }).plays.slice(0, 1)).filter((w) => w.ev > 0).sort((x, y) => y.ev - x.ev)[0] || null;
+/** 1 won, -1 lost, 0 still open or can't be judged because a leg was void or pushed. One lost leg settles it. */
+export function pairResult(b, w) {
+  const by = b.all || b.props, o = w.legs.map((x) => { const r = by.find((p) => p.i === x.i)?.res; return typeof r !== 'number' || r === x.l ? 0 : r > x.l === !x.s ? 1 : -1; });
+  return o.every((x) => x === 1) ? 1 : o.every(Boolean) ? -1 : 0;
+}
 /** Expected return of a price taken earlier, judged by the rest of the market's last prices before the game. Null when it can't be judged. */
 export function closing(b, x, steps) {
   let q, k = x.k, t = Date.parse(b.ev[x.e]?.t);
@@ -161,7 +172,7 @@ export function tallyPlays(list) {
 /** Pick rules are frozen from this day, so every list's record from here on is a fair test. */
 export const LOCKED = '2026-12-30';
 /** The lists on the scoreboard. Each is judged on every pick it showed, at the price when it first showed. */
-export const LISTS = { prices: 'Best prices', best: 'Best by stats', strong: 'Strong plays', both: 'On both lists', steady: 'Steady', value: 'Value', hits: 'Hit rates', needles: 'Needles', big: 'Big plays', lines: 'Game lines', card: 'Daily phone picks', live: 'Live calls' };
+export const LISTS = { prices: 'Best prices', best: 'Best by stats', strong: 'Strong plays', both: 'On both lists', steady: 'Steady', value: 'Value', hits: 'Hit rates', needles: 'Needles', big: 'Big plays', lines: 'Game lines', card: 'Daily phone picks', live: 'Live calls', swing: 'Big swing', duo: 'Two-leg boosts' };
 /** Totals for one list: [checked at the close, sum, sum of squares, beat it, graded, won, break-even wins, profit, profit squared]. */
 export function listTotals(xs) {
   const t = [0, 0, 0, 0, 0, 0, 0, 0, 0]; for (const x of xs) { if (x.clv != null) { t[0]++; t[1] += x.clv; t[2] += x.clv ** 2; if (x.clv > 0) t[3]++; } if (x.r === 'win' || x.r === 'loss') { const w = x.r === 'win', u = w ? dec(x.price) - 1 : -1; t[4]++; t[5] += +w; t[6] += 1 / dec(x.price); t[7] += u; t[8] += u * u; } } return t;

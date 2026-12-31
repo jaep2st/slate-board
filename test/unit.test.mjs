@@ -267,3 +267,10 @@ test('each book\'s own bet id is kept by player, bet, line and side', () => {
   L.readEvent({ bookmakers: [{ key: 'fanduel', markets: [{ key: 'player_points', outcomes: [o('Over', -110, '742.1:22'), o('Under', -110, '742.1:23')] }] }, { key: 'pinnacle', markets: [{ key: 'player_points', outcomes: [o('Over', -110, 'x'), o('Under', -110, 'y')] }] }] }, S, now, false, ids);
   assert.deepEqual(Object.values(ids), [{ fanduel: ['742.1:22', '742.1:23'] }]); assert.match(Object.keys(ids)[0], /:player_points:18\.5$/);
 });
+
+test('the daily swing is two legs from different games, and one lost or void leg is graded right', () => {
+  const b = { props: [{ i: 'a', res: 5 }, { i: 'b', res: 2 }, { i: 'c' }, { i: 'd', res: 3 }] }, L2 = (...x) => ({ legs: x.map(([i, l, s]) => ({ i, l, s })) });
+  assert.equal(Ed.pairResult(b, L2(['a', 4.5, 0], ['b', 2.5, 1])), 1); assert.equal(Ed.pairResult(b, L2(['a', 4.5, 0], ['b', 2.5, 0])), -1);
+  assert.equal(Ed.pairResult(b, L2(['a', 4.5, 0], ['c', 2.5, 0])), 0); assert.equal(Ed.pairResult(b, L2(['a', 4.5, 0], ['d', 3, 0])), 0);
+  assert.equal(Ed.bigSwing({ ev: {}, props: [], lines: [] }, { books: ['fanduel'], sig: {} }), null);
+});
