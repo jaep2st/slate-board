@@ -108,7 +108,7 @@ export const lineGap = (x) => (x.m === 'h2h' || x.main == null ? 0 : (x.m === 's
 export function betterLine(p, s, { books, steps = STEP } = {}) {
   if (p.fe || p.alt || p.off || p.lv || p.nb + (p.ol?.length || 0) < 5) return null; const q = quotes(p); let top = null;
   for (const [bk, l, o, u] of q) { const a = s ? u : o; if (!books.includes(bk) || a == null) continue; const d = dec(a), gap = lineGap({ m: p.m, s, l, main: p.l }); if (d < 1.5 || d > 2.5 || !(gap > 0)) continue;
-    const r = market(q, p.k, p.m, l, bk, steps); if (!r || r.n < 4) continue; const ev = (s ? 1 - r.p : r.p) * d - 1; if (ev <= 0.15 && (!top || ev > top.ev)) top = { bk, l, s, price: a, ev, gap }; }
+    const r = market(q, p.k, p.m, l, bk, steps); if (!r || r.n < 4) continue; const ev = (s ? 1 - r.p : r.p) * d - 1; if (ev <= 0.15 && (!top || ev > top.ev)) top = { bk, l, s, price: a, ev, gap, fair: s ? 1 - r.p : r.p, n: r.n, sharp: r.sharp == null ? null : (s ? 1 - r.sharp : r.sharp) * d - 1 }; }
   return top && top.ev >= 0 ? top : null;
 }
 /** What a price pays with a profit boost on it. Only the profit is boosted, not the stake. */
@@ -229,39 +229,40 @@ export const RACE = {
   'Price 2%+ better than fair': (x) => x.ev >= 0.02 && x.ev <= 0.1,
 };
 const raceFacts = (p, side, v, s) => { const pos = p.op ? p.op.r / p.op.of : null; return { side, ev: v.priceEv, net: s ? s.net : -99, l10: v.l10?.[1] >= 8 ? v.l10[0] / v.l10[1] : 0, season: v.season?.[1] >= 10 ? v.season[0] / v.season[1] : 0, d: dec(v.best), match: pos != null && (side ? pos <= 1 / 3 : pos >= 2 / 3) }; };
-/** Open bets that fit a race formula right now, by the same rules it is judged by. */
-export function raceNow(b, name, { books, skip = () => false }) {
-  const out = []; for (const p of b.props) { if (p.lv || p.off || p.fe || p.inj || p.alt || p.nb < 4 || p.f == null) continue;
-    for (const side of skip(p) ? [0] : [0, 1]) { const v = view(p, { books, side }); if (v.best == null || v.priceEv == null || v.priceEv > 0.15) continue; const d = dec(v.best); if (d < 1.5 || d > 2.5) continue; if (RACE[name](raceFacts(p, side, v, score(b, v)))) out.push({ p, s: side, price: v.best, bk: v.book, x: v.priceEv }); } }
-  return out;
-}
 /**
  * Every finished prop, both sides, as if bet at the best last price before the game, sorted into groups to see what wins.
  * Betting everything loses the books' cut, so a group only matters if it beats zero. -200 to +150 unless the group is about odds.
  * Each group: [bets, won, break-even wins, profit, profit squared].
  */
-export function cuts(b, { books, name = (p) => p.m, skip = () => false } = {}) {
+export function cuts(b, o = {}) {
   const out = {}, put = (s, k, w, d) => { const t = ((out[s] ??= {})[k] ??= [0, 0, 0, 0, 0]), u = w ? d - 1 : -1; t[0]++; t[1] += +w; t[2] += 1 / d; t[3] += u; t[4] += u * u; };
-  for (const p of b.props) {
-    if (typeof p.res !== 'number' || p.res === p.l || p.lv || p.off || p.fe || b.ev[p.e]?.late === 'live') continue;
-    for (const side of [0, 1]) { const g = betterLine(p, side, { books }); if (g && p.res !== g.l) put('lead', `${p.k === 'basketball_nba' ? 'NBA' : 'Other sports'}: better line at a good price`, p.res > g.l === !side, dec(g.price)); }
-    for (const side of skip(p) ? [0] : [0, 1]) {
-      const v = view(p, { books, side }); if (v.best == null || v.priceEv > 0.15) continue; const d = dec(v.best), w = p.res > p.l === !side, go = (s, k) => put(s, k, w, d);
-      const gr = grade(v.priceEv, d, { books: p.nb, news: hold(b, { ...v, p: { ...p, res: null } })?.[0] }); if (gr && gr[0] !== '?') go('grade', gr[0]);
-      if (p.nb >= 3) go('odds', d < 1.5 ? 'Shorter than -200' : d < 1.667 ? '-200 to -150' : d < 1.87 ? '-150 to -115' : d <= 2.05 ? '-115 to +105' : d <= 2.5 ? '+105 to +150' : d <= 4 ? '+150 to +300' : d <= 11 ? '+300 to +1000' : 'Longer than +1000');
-      if (d < 1.5 || d > 2.5 || p.nb < 4 || p.alt || v.priceEv == null) continue;
-      const good = v.priceEv >= 0, over = v.priceEv <= -0.02, q = { ...p, res: null }, s = score(b, { ...v, p: q }), hit = v.l10?.[1] >= 8 ? v.l10[0] / v.l10[1] : null;
-      go('price', good ? 'Good price' : over ? (v.priceEv <= -0.05 ? '5%+ overpriced' : '2-5% overpriced') : 'Fair price');
-      go('side', side ? 'Unders' : 'Overs'); go('sport', p.k + '|' + side); go('type', p.k + '|' + name(p) + '|' + side);
-      const x = raceFacts(p, side, v, s);
-      for (const n in RACE) if (!p.inj && RACE[n](x)) go('race', n);
-      if (hit != null) go('hit', hit >= 0.8 ? '80%+ of last 10' : hit >= 0.6 ? '60-70%' : hit >= 0.4 ? '40-50%' : 'Under 40%');
-      if (s) go('score', s.net >= 5 ? 'Score +5 or better' : s.net >= 3 ? 'Score +3 or +4' : s.net >= 1 ? 'Score +1 or +2' : 'Score 0 or below');
-      if (hit >= 0.7) go('mix', good ? 'Hot (70%+) and good price' : over ? 'Hot (70%+) but overpriced' : 'Hot (70%+) and fair price');
-      if (s?.net >= 3) go('mix', good ? 'Score 3+ and good price' : over ? 'Score 3+ but overpriced' : 'Score 3+ and fair price');
-    }
-  }
+  for (const p of b.props) { if (typeof p.res !== 'number' || p.res === p.l || p.lv || p.off || p.fe || b.ev[p.e]?.late === 'live') continue;
+    groupsOf(b, p, o, (s, k, x) => { if (p.res !== x.l) put(s, k, p.res > x.l === !x.s, dec(x.price)); }); }
   for (const s in out) for (const k in out[s]) out[s][k] = out[s][k].map((x) => Math.round(x * 1e3) / 1e3); return out;
+}
+/** Every group one prop falls into, on both sides. Shared by the grading and the page, so a list of open bets always follows the rule it is graded by. */
+function groupsOf(b, p, { books, name = (p) => p.m, skip = () => false }, put) {
+  for (const side of [0, 1]) { const g = betterLine(p, side, { books }); if (g) put('lead', `${p.k === 'basketball_nba' ? 'NBA' : 'Other sports'}: better line at a good price`, g); }
+  for (const side of skip(p) ? [0] : [0, 1]) {
+    const v = view(p, { books, side }); if (v.best == null || v.priceEv > 0.15) continue; const d = dec(v.best), bet = { l: p.l, s: side, price: v.best, bk: v.book, ev: v.priceEv ?? -1 }, go = (s, k) => put(s, k, bet);
+    const gr = grade(v.priceEv, d, { books: p.nb, news: hold(b, { ...v, p: { ...p, res: null } })?.[0] }); if (gr && gr[0] !== '?') go('grade', gr[0]);
+    if (p.nb >= 3) go('odds', d < 1.5 ? 'Shorter than -200' : d < 1.667 ? '-200 to -150' : d < 1.87 ? '-150 to -115' : d <= 2.05 ? '-115 to +105' : d <= 2.5 ? '+105 to +150' : d <= 4 ? '+150 to +300' : d <= 11 ? '+300 to +1000' : 'Longer than +1000');
+    if (d < 1.5 || d > 2.5 || p.nb < 4 || p.alt || v.priceEv == null) continue;
+    const good = v.priceEv >= 0, over = v.priceEv <= -0.02, q = { ...p, res: null }, s = score(b, { ...v, p: q }), hit = v.l10?.[1] >= 8 ? v.l10[0] / v.l10[1] : null;
+    go('price', good ? 'Good price' : over ? (v.priceEv <= -0.05 ? '5%+ overpriced' : '2-5% overpriced') : 'Fair price');
+    go('side', side ? 'Unders' : 'Overs'); go('sport', p.k + '|' + side); go('type', p.k + '|' + name(p) + '|' + side);
+    const x = raceFacts(p, side, v, s);
+    for (const n in RACE) if (!p.inj && RACE[n](x)) go('race', n);
+    if (hit != null) go('hit', hit >= 0.8 ? '80%+ of last 10' : hit >= 0.6 ? '60-70%' : hit >= 0.4 ? '40-50%' : 'Under 40%');
+    if (s) go('score', s.net >= 5 ? 'Score +5 or better' : s.net >= 3 ? 'Score +3 or +4' : s.net >= 1 ? 'Score +1 or +2' : 'Score 0 or below');
+    if (hit >= 0.7) go('mix', good ? 'Hot (70%+) and good price' : over ? 'Hot (70%+) but overpriced' : 'Hot (70%+) and fair price');
+    if (s?.net >= 3) go('mix', good ? 'Score 3+ and good price' : over ? 'Score 3+ but overpriced' : 'Score 3+ and fair price');
+  }
+}
+/** Bets in one group on a board, best price first. */
+export function groupNow(b, sec, key, o) {
+  const out = []; for (const p of b.props) { if (p.lv || p.off || p.fe) continue; groupsOf(b, p, o, (s, k, x) => { if (s === sec && k === key) out.push({ ...x, id: p.i, p, k: p.k, e: p.e, m: p.m, main: p.l, hist: p.q == null || p.f == null ? null : x.s ? p.f - p.q : p.q - p.f, kind: x.l !== p.l ? 'num' : 'price', units: 0.5 }); }); }
+  return out.sort((x, y) => y.ev - x.ev);
 }
 /** Is a group really winning? Many groups are checked at once, so the bar is high. */
 export function groupSay(t) {

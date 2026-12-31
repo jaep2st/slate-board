@@ -296,6 +296,6 @@ test('the pattern lab finds a planted edge, judges it only on later days, and dr
 
 test('open matches for a race formula follow the rule it is graded by', () => {
   const bk = Object.fromEntries(['fanduel', 'draftkings', 'betmgm', 'betrivers'].map((k) => [k, [-105, -125]])), p = { i: 'a', e: 'e', k: 'basketball_nba', m: 'player_points', p: 'A', tm: 'X', l: 20.5, f: 0.53, q: 0.53, nb: 4, n: 10, sn: [8, 2], st: 1, av: 24, g: Array.from({ length: 10 }, (_, i) => ['12-0' + i, 'X', i < 2 ? 10 : 25, 0]), bk };
-  const go = (n, x) => Ed.raceNow({ ev: { e: { k: p.k, t: '2099-01-01T00:00:00Z' } }, props: [{ ...p, ...x }], lines: [] }, n, { books: ['fanduel'] });
-  assert.equal(go('Overs, hot (70%+), fair price or better')[0].s, 0); assert.equal(go('Unders, hot (70%+), fair price or better').length, 0); assert.equal(go('Overs, hot (70%+), fair price or better', { inj: { s: 'Out' } }).length, 0); assert.equal(go('Any overs at a good price', { f: 0.4 }).length, 0);
+  const go = (n, x) => Ed.groupNow({ ev: { e: { k: p.k, t: '2099-01-01T00:00:00Z' } }, props: [{ ...p, ...x }], lines: [] }, 'race', n, { books: ['fanduel'] });
+  assert.equal(go('Overs, hot (70%+), fair price or better')[0].s, 0); assert.equal(go('Unders, hot (70%+), fair price or better').length, 0); assert.equal(go('Overs, hot (70%+), fair price or better', { inj: ['Out'] }).length, 0); assert.equal(go('Any overs at a good price', { f: 0.4 }).length, 0);
 });
