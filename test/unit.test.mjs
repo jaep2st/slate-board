@@ -304,3 +304,8 @@ test('mispriced long shots need a two-sided sharp price and skip scorer bets', (
   const p = { i: 'a', m: 'player_threes', l: 4.5, bk: { fanduel: [600, null], novig: [450, -520] } }, go = (x) => Ed.misLong({ props: [{ ...p, ...x }] }, ['fanduel']).length;
   assert.equal(go({}), 1); assert.equal(go({ bk: { fanduel: [400, null], novig: [450, -520] } }), 0); assert.equal(go({ bk: { fanduel: [600, null], novig: [450, null] } }), 0); assert.equal(go({ m: 'player_goals_2plus' }), 0); assert.equal(go({ m: 'player_shots_on_goal' }), 1);
 });
+
+import { hurry } from '../scripts/lib.mjs';
+test('faster checks need a big game close and requests to spare', () => {
+  assert.equal(hurry([40], 360, 464), true); assert.equal(hurry([40], 360, 415), false); assert.equal(hurry([90, -5], 100, 900), false); assert.equal(hurry([], 0, 1000), false);
+});

@@ -13,6 +13,9 @@ export const oddsNeed = (h) => (h < 3 ? 1.5 : h < 14 ? 0.3 : 0.05);
 /** How much to stretch the time between checks so the day's requests can't run out. */
 export const slowdown = (need, left) => Math.max(1, Math.min(60, need / Math.max(1, left - 25)));
 
+/** Check about every 7 minutes instead of 10 when an NBA, NHL or NFL game is under 50 minutes away. Only with 60 requests to spare beyond what the rest of the day needs, so it switches itself off first. */
+export const hurry = (mins, need, left) => left - need > 60 && mins.some((m) => m > 0 && m <= 50);
+
 export const implied = (a) => (a > 0 ? 100 / (a + 100) : -a / (-a + 100));
 export const decimal = (a) => (a > 0 ? 1 + a / 100 : 1 + 100 / -a);
 const okPrice = (a) => Number.isFinite(a) && Math.abs(a) >= 100;

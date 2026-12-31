@@ -7,7 +7,7 @@ import { view, pickBest, pickLong, pickSteady, hitList, bigList, needles, pickLi
 import { LIVE, price, toScore, gameState, sameGame, readSummary, nowOf, bestLive, bestRule, tallyLive } from '../site/live.js';
 import { gradeLeads, gradeLab, judgeRules, newRules, labKey, bets as factBets } from './scan.mjs';
 import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList, bestList, score, hold, listTotals, cuts, grade, bestBoost, boosted, boostGrade, findings, lineGap, bigSwing, boostPair, pairResult, firstLead, misLong } from '../site/edge.js';
-import { oddsNeed, slowdown, etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, absences, missingShare, learn, norm, decimal, r3 } from './lib.mjs';
+import { oddsNeed, slowdown, hurry, etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, absences, missingShare, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
 const BASE = process.env.PROPLINE_BASE || 'https://api.prop-line.com/v1';
@@ -95,6 +95,7 @@ async function refreshSchedule(k, s) {
 }
 
 const FAST = 0.14 * H; // odds every 10 minutes once a game is within three hours
+const rush = () => hurry(['basketball_nba', 'hockey_nhl', 'football_nfl'].flatMap((k) => events(k).filter((e) => !e.dup).map((e) => (Date.parse(e.t) - NOW) / 6e4)), needed(), remaining);
 const late = {}; // event key -> 'pre' or 'live' prices
 /* What each prop looked like about half an hour ago, so a slow book shows up even when the market drifts a little at a time. */
 const refs = {}, loadRef = (k) => (refs[k] ||= readJson(f('db', 'ref-' + k + '.json.gz'), {})), REF = 0.42 * H;
@@ -118,7 +119,7 @@ async function refreshOdds(k, s) {
   });
   if (!up.length && !missed.length) return;
   const soon = Math.min(NOW + 9 * 24 * H, ...up.map((e) => Date.parse(e.t))) - NOW, age = NOW - (state.odds[k] || 0);
-  const every = soon < 3 * H ? FAST : soon < 14 * H ? 0.9 * H : 4 * H;
+  const every = soon < 3 * H ? (rush() ? 0.11 * H : FAST) : soon < 14 * H ? 0.9 * H : 4 * H;
   const night = etClock >= 20.6 && etClock < 22 && age > 1.4 * H && up.some((e) => etDate(e.t) === addDays(today, 1)); // one look at tomorrow's lines for the 9pm message
   if (age < every * thrift() && !missed.length && !night) return;
   const params = { markets: [...Object.keys(s.markets), 'h2h', 'spreads', 'totals'].join(','), // game lines ride along in the same request
@@ -829,7 +830,7 @@ async function main() {
   for (const d of have) if (d < addDays(today, -KEEP_DAYS)) fs.rmSync(f('boards', d + '.json'));
   const wait = active.length ? boxQueue(active).filter((x) => x.pr < 40).length : 0;
   save(f('meta.json'), {
-    updated: iso(NOW), notes, lab: state.lab || null, news: Object.values(state.said || {}).filter((x) => x.d >= addDays(today, -2)).map(({ d, w, t, x }) => ({ d, w, t, x })), remaining, need: Math.round(needed()), fast: active.some((k) => events(k).some((e) => { const x = Date.parse(e.t) - NOW; return !e.dup && x > 0 && x < 3.1 * H; })) && thrift() < 2, backlog: wait, dates: have.filter((d) => d >= addDays(today, -KEEP_DAYS)),
+    updated: iso(NOW), notes, lab: state.lab || null, news: Object.values(state.said || {}).filter((x) => x.d >= addDays(today, -2)).map(({ d, w, t, x }) => ({ d, w, t, x })), remaining, need: Math.round(needed()), gap: rush() ? 420 : 600, fast: active.some((k) => events(k).some((e) => { const x = Date.parse(e.t) - NOW; return !e.dup && x > 0 && x < 3.1 * H; })) && thrift() < 2, backlog: wait, dates: have.filter((d) => d >= addDays(today, -KEEP_DAYS)),
     books: Object.fromEntries(Object.entries(BOOKS).map(([k, b]) => [k, b.n])), defaultBooks: DEFAULT_BOOKS,
     sports: Object.fromEntries(Object.entries(SPORTS).map(([k, s]) => [k, s.name])),
     thr: Object.fromEntries(Object.entries(SPORTS).map(([k, s]) => [k, Object.fromEntries(Object.entries(s.markets).filter(([, x]) => x.thr && !x.as).map(([m, x]) => [m, x.thr]))])),
