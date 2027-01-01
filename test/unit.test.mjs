@@ -305,6 +305,11 @@ test('mispriced long shots need a two-sided sharp price and skip scorer bets', (
   assert.equal(go({}), 1); assert.equal(go({ bk: { fanduel: [400, null], novig: [450, -520] } }), 0); assert.equal(go({ bk: { fanduel: [600, null], novig: [450, null] } }), 0); assert.equal(go({ m: 'player_goals_2plus' }), 0); assert.equal(go({ m: 'player_shots_on_goal' }), 1);
 });
 
+test('best price of the night keeps one prop per sport at each book', () => {
+  const mk = (i, f, o, x = {}) => ({ i, e: 'e', k: 'basketball_nba', m: 'player_points', p: i, l: 10.5, f, nb: 5, g: [], sn: [5, 5], bk: { fanduel: [o, -130], betmgm: [-115, -115] }, ...x }), go = (ps) => Ed.topPrice({ ev: { e: {} }, props: ps }, ['fanduel']);
+  assert.deepEqual(go([mk('a', 0.5, 102), mk('b', 0.5, 108)]).map((x) => x.id), ['b']); assert.equal(go([mk('a', 0.5, 140)]).length, 0); assert.equal(go([mk('a', 0.5, 108, { m: 'player_first_basket' })]).length, 0); assert.equal(go([mk('a', 0.4, -110, { bk: { fanduel: [-110, -150] } })]).length, 0);
+});
+
 import { hurry } from '../scripts/lib.mjs';
 test('faster checks need a big game close and requests to spare', () => {
   assert.equal(hurry([40], 360, 464), true); assert.equal(hurry([40], 360, 415), false); assert.equal(hurry([90, -5], 100, 900), false); assert.equal(hurry([], 0, 1000), false);
