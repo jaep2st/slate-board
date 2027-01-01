@@ -320,6 +320,12 @@ test('five for five needs every game, fair odds and one bet per player', () => {
   assert.deepEqual(go([mk('a', 102), mk('b', 110)]), ['b', 'a']); assert.equal(go([mk('a', 130)]).length, 0); assert.equal(go([mk('a', 102, 9)]).length, 0); assert.equal(go([mk('a', 102), mk('c', 105, 12, { p: 'a' })]).length, 1);
 });
 
+test('locking in a promo pays the same on both sides', () => {
+  const b = (l = 20.5, o = 104, u = -112) => ({ ev: { e: { k: 'basketball_nba' } }, lines: [], props: [{ i: 'a', e: 'e', k: 'basketball_nba', m: 'player_points', p: 'A', l, bk: { fanduel: [o, -130], draftkings: [-115, u] } }] }), go = (x, o = {}) => Ed.lockIn(x, { books: ['fanduel', 'draftkings'], book: 'fanduel', pct: 30, stake: 25, ...o });
+  const [x] = go(b()), d2 = 1 + 100 / 112; near(25 * (1 + 1.04 * 1.3) - 25 - x.hedge, x.win); near(x.hedge * d2 - x.hedge - 25, x.win); assert.equal(x.bk2, 'draftkings');
+  const [y] = go(b(), { kind: 'bonus', stake: 10, cap: 40 }); near(y.hedge * d2 - y.hedge, y.win); near(10 * 1.04 - y.hedge, y.win); assert.equal(go(b(20)).length, 0); assert.equal(go(b(20.5, 150, 120)).length, 0); assert.equal(go(b(), { kind: 'none' }).length, 0); assert.equal(go(b(), { cap: 20 }).length, 0);
+});
+
 import { hurry } from '../scripts/lib.mjs';
 test('faster checks need a big game close and requests to spare', () => {
   assert.equal(hurry([40], 360, 464), true); assert.equal(hurry([40], 360, 415), false); assert.equal(hurry([90, -5], 100, 900), false); assert.equal(hurry([], 0, 1000), false);
