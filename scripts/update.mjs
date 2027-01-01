@@ -7,7 +7,7 @@ import { view, pickBest, pickLong, pickSteady, hitList, bigList, needles, pickLi
 import { LIVE, price, toScore, gameState, sameGame, readSummary, nowOf, bestLive, bestRule, tallyLive } from '../site/live.js';
 import { gradeLeads, gradeLab, judgeRules, newRules, labKey, bets as factBets } from './scan.mjs';
 import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList, bestList, score, hold, listTotals, cuts, grade, bestBoost, boosted, boostGrade, findings, lineGap, bigSwing, boostPair, pairResult, firstLead, misLong, longFor, topPrice, windy, perfect5 } from '../site/edge.js';
-import { oddsNeed, slowdown, hurry, dropTwins, etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, absences, missingShare, learn, norm, decimal, r3 } from './lib.mjs';
+import { oddsNeed, slowdown, hurry, dropTwins, etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, withWithout, absences, missingShare, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
 const BASE = process.env.PROPLINE_BASE || 'https://api.prop-line.com/v1';
@@ -217,6 +217,14 @@ function awayFor(k, e, team, ix) {
   return (awayMemo[e.id + team] ??= absences(ix, team, e, events(k), (id, nm) => { const role = roleOf(k, e, id, nm), inj = injuries[k]?.[id] || injuries[k]?.[norm(nm) + '|' + norm(team)]; return (role?.[0] === 'inactive' && role[1]) || (isOut(inj?.[0]) && role?.[0] !== 'starter'); }) || { all: [], out: [] });
 }
 
+/** How each player did with and without his main teammates, kept in its own small file so the board stays light. */
+const mates = {}, mateMemo = {};
+function noteMates(row, k, e, ix, team, games) {
+  if (!/_(nba|wnba|nhl|nfl)$/.test(k) || !team || row.alt || SPORTS[k].markets[row.mk].play || Date.parse(e.t) < NOW) return;
+  const M = (mateMemo[k + e.id + team] ??= mainPlayers(ix, k, team, events(k), 9).map((m) => { const id = [...m.ids][0], nm = ix.byId.get(id)?.p?.find((x) => x[0] === m.id)?.[1] || ''; return { ...m, nm, out: teamOut(k, e, team, ix).some((x) => x.id === m.id) || (awayFor(k, e, team, ix)?.out || []).some((x) => x.id === m.id) }; }));
+  const rows = M.filter((m) => m.nm && m.id !== row.pid && norm(m.nm) !== norm(row.player)).map((m) => ({ m, w: withWithout(games, m, team, row.line) })).filter(({ w }) => w.on[1] >= 3 && w.off[1] >= 3).sort((a, b) => b.m.out - a.m.out || b.m.load - a.m.load).slice(0, 5).map(({ m, w }) => [m.nm, ...w.on, ...w.off, +m.out]);
+  (mates[etDate(e.t)] ??= {})[`${k}:${e.id}:${row.pk}:${row.mk}`] = [row.line, rows];
+}
 const statKeys = (s) => { const x = new Set(['minutes']); for (const m of Object.values(s.markets)) { m.stats.forEach((q) => x.add(q.replace('-', ''))); if (typeof m.need === 'string') x.add(m.need); } return x; };
 async function fetchBox(k, e, keep) {
   let r;
@@ -371,6 +379,7 @@ function describe(row, k, e, ix) {
     const w = games.filter((g) => g.team === team && !x.ids.has(g.id)), y = games.filter((g) => g.team === team && x.ids.has(g.id));
     return [x.nm, w.filter((g) => g.v > row.line).length, w.filter((g) => g.v !== row.line).length, w.length ? r3(mean5(w.map((g) => g.v))) : null, y.length ? r3(mean5(y.map((g) => g.v))) : null];
   }) : [];
+  noteMates(row, k, e, ix, team, games);
   const ab = awayFor(k, e, team, ix), ms = ab?.all.length ? missingShare(ab, spec, ix.known) : null;
   const l10 = vals.slice(0, 10), mean = l10.reduce((a, b) => a + b, 0) / (l10.length || 1);
   // With a main teammate out, past games describe a different role, so only half the edge counts.
@@ -846,6 +855,8 @@ async function main() {
   state.quota = { day: utcDay, left: remaining };
   save(f('state.json'), state);
   for (const x of fs.existsSync(f('links')) ? fs.readdirSync(f('links')) : []) { const n = x.replace('.json', ''); if (!(state.lk?.[n] > NOW - 5 * H)) { fs.rmSync(f('links', x)); delete state.lk?.[n]; } }
+  for (const d in mates) save(f('mates', d + '.json'), { ...readJson(f('mates', d + '.json'), {}), ...Object.fromEntries(Object.entries(mates[d]).filter(([, x]) => x[1].length)) });
+  for (const x of fs.existsSync(f('mates')) ? fs.readdirSync(f('mates')) : []) if (x.slice(0, 10) < addDays(today, -KEEP_DAYS)) fs.rmSync(f('mates', x));
   const have = fs.existsSync(f('boards')) ? fs.readdirSync(f('boards')).map((x) => x.slice(0, 10)).sort() : [];
   for (const d of have) if (d < addDays(today, -KEEP_DAYS)) fs.rmSync(f('boards', d + '.json'));
   const wait = active.length ? boxQueue(active).filter((x) => x.pr < 40).length : 0;

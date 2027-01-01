@@ -326,7 +326,12 @@ test('locking in a promo pays the same on both sides', () => {
   const [y] = go(b(), { kind: 'bonus', stake: 10, cap: 40 }); near(y.hedge * d2 - y.hedge, y.win); near(10 * 1.04 - y.hedge, y.win); assert.equal(go(b(20)).length, 0); assert.equal(go(b(20.5, 150, 120)).length, 0); assert.equal(go(b(), { kind: 'none' }).length, 0); assert.equal(go(b(), { cap: 20 }).length, 0);
 });
 
-import { hurry } from '../scripts/lib.mjs';
+import { hurry, withWithout } from '../scripts/lib.mjs';
+test('with and without a teammate counts only games he was on the team for, and leaves pushes out', () => {
+  const g = [['a', 'X', 10], ['b', 'X', 20], ['c', 'X', 15], ['d', 'X', 30], ['e', 'Y', 99]].map(([id, team, v]) => ({ id, team, v })), w = withWithout(g, { ids: new Set(['a', 'c']) }, 'X', 15);
+  assert.deepEqual(w, { on: [0, 1, 12.5], off: [2, 2, 25] });
+});
+
 test('faster checks need a big game close and requests to spare', () => {
   assert.equal(hurry([40], 360, 464), true); assert.equal(hurry([40], 360, 415), false); assert.equal(hurry([90, -5], 100, 900), false); assert.equal(hurry([], 0, 1000), false);
 });

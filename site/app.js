@@ -579,10 +579,20 @@ function details(v, n, form = '') {
 ${prices(v, row)}
   <h2>Value</h2>${fact('Edge over fair price', v.edge == null ? '–' : sg(v.edge))}${fact('Estimated chance', pct(v.prob, 1))}${fact(p.fe ? 'Fair chance, rough estimate' : 'Fair chance, vig removed', v.fair == null ? '–' : `${pct(v.fair, 1)}, ${p.nb} book${p.nb > 1 ? 's' : ''}`)}${fact('Expected return', v.ev == null ? '–' : sg(v.ev))}${fact('Return from price alone', v.priceEv == null ? '–' : sg(v.priceEv))}${fact('Suggested stake', v.units >= 0.05 ? `${v.units.toFixed(2)}u, $${((v.units * cfg.bankroll * cfg.unitPct) / 100).toFixed(2)}` : 'Pass')}
   <h2>Form</h2>${fact('Average, last 10', p.av == null ? '–' : p.av.toFixed(1))}${fact('Consistency', steady(p))}${fact('Streak', v.streak ? `${v.streak > 0 ? 'Hit' : 'Missed'} ${Math.abs(v.streak)} straight` : '–')}${fact('Likely range of true hit rate', range(v.season))}${fact('Sample', `${p.n} games, ${p.n < 10 ? 'low' : p.n < 20 ? 'medium' : 'solid'}`)}
-  ${p.lu || p.to || p.mn ? `<h2>Role</h2>${p.lu ? fact('Lineup', { starter: p.lu[1] ? 'Confirmed starter' : 'Expected starter', bench: 'Bench', active: 'Active', inactive: 'Not playing' }[p.lu[0]] || '–') : ''}${p.mn ? fact('Minutes, last 5', `${p.mn[0].toFixed(0)}, season ${p.mn[1].toFixed(0)}`) : ''}${(p.to || []).map((x) => fact(`Without ${esc(x[0])}`, x[2] ? `${s ? x[2] - x[1] : x[1]} of ${x[2]}, average ${x[3].toFixed(1)}${x[4] == null ? '' : ` vs ${x[4].toFixed(1)}`}` : 'No games yet')).join('')}` : ''}
+  ${p.lu || p.to || p.mn ? `<h2>Role</h2>${p.lu ? fact('Lineup', { starter: p.lu[1] ? 'Confirmed starter' : 'Expected starter', bench: 'Bench', active: 'Active', inactive: 'Not playing' }[p.lu[0]] || '–') : ''}${p.mn ? fact('Minutes, last 5', `${p.mn[0].toFixed(0)}, season ${p.mn[1].toFixed(0)}`) : ''}${(p.to || []).map((x) => fact(`<span data-mt="${esc(x[0])}">Without ${esc(x[0])}</span>`, x[2] ? `${s ? x[2] - x[1] : x[1]} of ${x[2]}, average ${x[3].toFixed(1)}${x[4] == null ? '' : ` vs ${x[4].toFixed(1)}`}` : 'No games yet')).join('')}` : ''}
+  <div id="mates"></div>
   <h2>Matchup</h2>${fact('Home' + (p.hm === true ? ' (this game)' : ''), sp(p.sp?.h))}${fact('Away' + (p.hm === false ? ' (this game)' : ''), sp(p.sp?.a))}${fact('Opponent allows', o ? `${o.v.toFixed(1)} a game, average is ${o.avg.toFixed(1)}` : '–')}${fact('Opponent rank', o ? `${o.r} of ${o.of} (1 allows the fewest)` : '–')}${fact('Injury report', p.inj ? esc(p.inj.filter(Boolean).join(', ')) : /soccer|ncaab/.test(p.k) ? 'Not tracked' : 'Not listed')}
   ${p.g.length ? `<h2>Game log</h2><table><thead><tr><th>Date</th><th>Opponent</th><th>${esc(lab(p.k, p.m))}</th></tr></thead><tbody>${p.g.map((x) => `<tr><td>${x[0].replace('-', '/')}</td><td>${x[3] === 0 ? 'at ' : ''}${esc(x[1] || '–')}</td><td class="${x[2] === p.l ? '' : x[2] > p.l === !s ? 'go' : 'no'}"><b>${x[2]}</b></td></tr>`).join('')}</tbody></table>` : ''}
   <p class="dim sm" style="margin-top:12px">Prices from ${new Date(p.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}${inGame(p) ? ', taken after the game started' : e.late ? '. This game was added late, using the last pregame prices books left up' : begun(e) ? ', the last check before the game' : ''}.</p>`;
+}
+/** With and without each main teammate. The numbers live in their own file, loaded when a player is opened. */
+const mateFiles = {};
+async function fillMates(p, s) {
+  const d = date; let m; try { m = await (mateFiles[d] ??= get(`mates/${d}.json`)); } catch { delete mateFiles[d]; return; }
+  const box = $('#mates'), x = m[bare(p.i)]; if (!box || sheet?.p?.i !== p.i || !x || x[0] !== p.l || !x[1].length) return;
+  const cell = (o, n, a) => `<td><b>${s ? n - o : o} of ${n}</b><small>${a.toFixed(1)} avg</small></td>`;
+  box.innerHTML = `<h2>With and without teammates</h2><table class="mates"><thead><tr><th>Teammate</th><th>With</th><th>Without</th></tr></thead><tbody>${x[1].map(([nm, a, b, c, e, g, h, out]) => `<tr><td>${esc(nm)}${out ? '<small class="warnt">Out this game</small>' : ''}</td>${cell(a, b, c)}${cell(e, g, h)}</tr>`).join('')}</tbody></table><p class="dim sm" style="margin-top:8px">Times this bet hit, this season. Good to know, but not a reason to bet by itself. In past games, bets that hit 70% or more without the missing teammate still lost about 3%. The odds usually count it already.</p>`;
+  document.querySelectorAll('#sheet [data-mt]').forEach((y) => { if (x[1].some((z) => z[0] === y.dataset.mt)) y.closest('.fact').remove(); });
 }
 const flags = (p) => `${p.inj && p.res == null ? `<span class="tag r">${esc(p.inj.filter(Boolean).join(', '))}. Check status</span>` : ''}${p.fe ? '<span class="tag">Books post one side only, so fair price is a rough estimate</span>' : ''}${inGame(p) && !p.np ? '<span class="tag r">Prices taken during the game</span>' : ''}${p.off && p.res == null ? '<span class="tag r">Line taken down</span>' : ''}${p.n < 10 ? `<span class="tag">Small sample, ${p.n} games</span>` : ''}`;
 /* ---------- Bets he already took ---------- */
@@ -650,6 +660,7 @@ function drawSheet() {
   ${know(v, board())}
   ${details(v, n)}
   <button class="btn alt" data-game="${esc(p.e)}">Everything on ${game(e)}</button><button class="btn alt" data-player="${esc(p.p)}">All ${esc(p.p)} props</button>${isOff(p.e, e) ? '' : `<button class="btn alt" data-gone="${esc(p.e)}">Turn off ${game(e)}</button>`}</div>${begun(e) || v.best == null ? '' : `<form id="bet" class="dock"><label class="sm dim">Odds<input id="bp" inputmode="text" autocomplete="off" value="${am(x ? x.price : v.best)}"></label><label class="sm dim">Units<input id="bu" inputmode="decimal" autocomplete="off" value="${x ? x.units : v.units >= 0.05 ? v.units.toFixed(2) : '0.25'}"></label><button class="btn">${took(p.i, s, x ? x.l : p.l)?.[0] === 2 ? 'Add again' : 'Add to My bets'}</button></form>`}`;
+  fillMates(p, s);
 }
 
 /* Bets grade themselves from the board. */
