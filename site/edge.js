@@ -199,6 +199,13 @@ export function misLong(b, books) {
     const f = SHARP.map((k) => p.bk[k]).filter((x) => x?.[0] != null && x[1] != null).map((x) => [1 / dec(x[0]), 1 / dec(x[1])]).filter(([a, c]) => a + c > 0.97 && a + c < 1.12).map(([a, c]) => a / (a + c)); if (!f.length) return [];
     const fair = f.reduce((a, x) => a + x, 0) / f.length, ev = fair * dec(o[1]) - 1; return ev >= 0 ? [{ id: p.i, p, bk: o[0], price: o[1], ev, fair }] : []; });
 }
+/** Player stats that hit in all of the last five games and still pay -115 to +119: the five longest odds in each of the NBA, NHL and NFL, one per player. Comes from testing SportsChatPlace's player list on past games. Fixed Jan 1, 2027. Do not change it. */
+export function perfect5(b, books, skip = () => false) {
+  return ['basketball_nba', 'hockey_nhl', 'football_nfl'].flatMap((k) => { const xs = [];
+    for (const p of b.props) { if (p.k !== k || p.alt || p.off || p.lv || p.inj || b.ev[p.e]?.late === 'live' || skip(p)) continue; const g = (p.g || []).slice(0, 5); if (g.length < 5) continue;
+      for (const s of p.fe ? [0] : [0, 1]) { if (!g.every((x) => (s ? x[2] < p.l : x[2] > p.l))) continue; const v = view(p, { books, side: s }); if (v.best == null) continue; const d = dec(v.best); if (d >= 1.87 && d < 2.2) xs.push({ id: p.i, p, s, bk: v.book, price: v.best, ev: d - 1 }); } }
+    const who = new Set(); return xs.sort((x, y) => y.ev - x.ev).filter((x) => !who.has(x.p.p) && who.add(x.p.p)).slice(0, 5); });
+}
 /** NFL unders when 10 mph or more of wind is forecast at an outdoor stadium. Tested on every NFL game since 1999: 1,034 of 1,882, +6.4%. Fixed Jan 1, 2027. Uses the total most books post, at the best odds among his books. */
 export function windy(b, books) {
   return Object.entries(b.ev).flatMap(([e, v]) => { if (v.k !== 'football_nfl' || !(v.wx?.w >= 10)) return []; const x = mainRow(b, e, 'totals'); if (!x) return [];
@@ -249,7 +256,7 @@ export function tallyPlays(list) {
 /** Pick rules are frozen from this day, so every list's record from here on is a fair test. */
 export const LOCKED = '2026-12-30';
 /** The lists on the scoreboard. Each is judged on every pick it showed, at the price when it first showed. */
-export const LISTS = { prices: 'Best prices', best: 'Best by stats', strong: 'Strong plays', both: 'On both lists', steady: 'Steady', value: 'Value', hits: 'Hit rates', needles: 'Needles', big: 'Big plays', lines: 'Game lines', card: 'Daily phone picks', live: 'Live calls', swing: 'Big swing', duo: 'Two-leg boosts', first: 'First scorer test', dud: 'Under after a dud', cold: 'Cold, but playing more', easy: 'Easy matchup, playing more', mis: 'Mispriced long shots', lf: 'Long shots, more for than against', top: 'Best price of the night', wind: 'Windy NFL unders' };
+export const LISTS = { prices: 'Best prices', best: 'Best by stats', strong: 'Strong plays', both: 'On both lists', steady: 'Steady', value: 'Value', hits: 'Hit rates', needles: 'Needles', big: 'Big plays', lines: 'Game lines', card: 'Daily phone picks', live: 'Live calls', swing: 'Big swing', duo: 'Two-leg boosts', first: 'First scorer test', dud: 'Under after a dud', cold: 'Cold, but playing more', easy: 'Easy matchup, playing more', mis: 'Mispriced long shots', lf: 'Long shots, more for than against', top: 'Best price of the night', wind: 'Windy NFL unders', p5: 'Five for five, near even money' };
 /** Totals for one list: [checked at the close, sum, sum of squares, beat it, graded, won, break-even wins, profit, profit squared]. */
 export function listTotals(xs) {
   const t = [0, 0, 0, 0, 0, 0, 0, 0, 0]; for (const x of xs) { if (x.clv != null) { t[0]++; t[1] += x.clv; t[2] += x.clv ** 2; if (x.clv > 0) t[3]++; } if (x.r === 'win' || x.r === 'loss') { const w = x.r === 'win', u = w ? dec(x.price) - 1 : -1; t[4]++; t[5] += +w; t[6] += 1 / dec(x.price); t[7] += u; t[8] += u * u; } } return t;
@@ -325,7 +332,7 @@ export function verdict(t) { // a dozen lists are checked every day, so a winner
 export function findings(report, since = LOCKED) {
   const L = {}, G = {}, add = (o, k, t) => { if (t) { o[k] ??= t.map(() => 0); t.forEach((x, i) => (o[k][i] += x)); } }, out = [];
   for (const [d, r] of Object.entries(report)) { if (d < since) continue; for (const [k, t] of Object.entries(r.sb || {})) add(L, k, t); for (const s of ['race', 'grade', 'gap', 'lead']) for (const [k, t] of Object.entries(r.cuts?.[s] || {})) add(G, s + '|' + k, t); }
-  for (const [d, r] of Object.entries(report)) if (d >= since) for (const [k, t] of Object.entries({ swing: r.swing, duo: r.duo, first: r.first, mis: r.mis, lf: r.lf, top: r.top, wind: r.wind, ...r.leads })) if (t?.[0]) { const [n, w, need, p] = t, l = n - w, win = w ? (p + l) / w : 0; add(L, k, [0, 0, 0, 0, n, w, need, p, w * win * win + l]); }
+  for (const [d, r] of Object.entries(report)) if (d >= since) for (const [k, t] of Object.entries({ swing: r.swing, duo: r.duo, first: r.first, mis: r.mis, lf: r.lf, top: r.top, wind: r.wind, p5: r.p5, ...r.leads })) if (t?.[0]) { const [n, w, need, p] = t, l = n - w, win = w ? (p + l) / w : 0; add(L, k, [0, 0, 0, 0, n, w, need, p, w * win * win + l]); }
   const u = (x) => `${x > 0 ? '+' : ''}${x.toFixed(1)}u`;
   for (const [k, t] of Object.entries(L)) { if (!LISTS[k]) continue; const [w, say] = verdict(t), rec = `${t[5]}-${t[4] - t[5]}, ${u(t[7])}`;
     if (say === 'Making money') out.push([k + '+', 1, `${LISTS[k]}: making money`, `${rec} at 1 unit a bet. It passed the test, so slightly bigger bets are reasonable.`]);

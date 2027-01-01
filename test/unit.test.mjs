@@ -315,6 +315,11 @@ test('windy unders need 10 mph, a total and fair odds at his books', () => {
   const x = Ed.windy(b(12), ['fanduel', 'draftkings'])[0]; assert.equal(x.bk, 'fanduel'); assert.equal(x.s, 1); assert.equal(x.l, 41.5); assert.equal(Ed.windy(b(9), ['fanduel']).length, 0); assert.equal(Ed.windy(b(20, 200), ['fanduel']).length, 0);
 });
 
+test('five for five needs every game, fair odds and one bet per player', () => {
+  const mk = (i, o, v = 12, x = {}) => ({ i, e: 'e', k: 'basketball_nba', m: 'player_points', p: i, l: 10.5, f: 0.5, nb: 5, sn: [5, 5], g: Array.from({ length: 5 }, () => ['1', 'X', v, 0]), bk: { fanduel: [o, -130] }, ...x }), go = (ps) => Ed.perfect5({ ev: { e: {} }, props: ps }, ['fanduel']).map((x) => x.id);
+  assert.deepEqual(go([mk('a', 102), mk('b', 110)]), ['b', 'a']); assert.equal(go([mk('a', 130)]).length, 0); assert.equal(go([mk('a', 102, 9)]).length, 0); assert.equal(go([mk('a', 102), mk('c', 105, 12, { p: 'a' })]).length, 1);
+});
+
 import { hurry } from '../scripts/lib.mjs';
 test('faster checks need a big game close and requests to spare', () => {
   assert.equal(hurry([40], 360, 464), true); assert.equal(hurry([40], 360, 415), false); assert.equal(hurry([90, -5], 100, 900), false); assert.equal(hurry([], 0, 1000), false);
