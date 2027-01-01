@@ -6,7 +6,7 @@ import { SPORTS, PLAYS, BOOKS, DEFAULT_BOOKS, KEEP_DAYS, PRIOR_FIRST } from './c
 import { view, pickBest, pickLong, pickSteady, hitList, bigList, needles, pickLines, gradeLine, isStrong, gradePlay, dec } from '../site/core.js';
 import { LIVE, price, toScore, gameState, sameGame, readSummary, nowOf, bestLive, bestRule, tallyLive } from '../site/live.js';
 import { gradeLeads, gradeLab, judgeRules, newRules, labKey, bets as factBets } from './scan.mjs';
-import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList, bestList, score, hold, listTotals, cuts, grade, bestBoost, boosted, boostGrade, findings, lineGap, bigSwing, boostPair, pairResult, firstLead, misLong, longFor, topPrice } from '../site/edge.js';
+import { fitSteps, slowBooks, topPlays, closing, tallyPlays, judge, strongList, bestList, score, hold, listTotals, cuts, grade, bestBoost, boosted, boostGrade, findings, lineGap, bigSwing, boostPair, pairResult, firstLead, misLong, longFor, topPrice, windy } from '../site/edge.js';
 import { oddsNeed, slowdown, hurry, dropTwins, etDate, addDays, readEvent, buildIndex, findLog, hitModel, streak, statValue, scorers, unify, espnBox, espnOrder, notPlayer, readLines, toMinutes, mainPlayers, absences, missingShare, learn, norm, decimal, r3 } from './lib.mjs';
 
 const KEY = (process.env.PROPLINE_API_KEY || '').trim();
@@ -748,7 +748,17 @@ function runLab(report) {
   L.rules.push(...add); L.last = { d: today, n: all.length, add: add.length }; console.log(`Pattern lab: ${all.length} bets searched in ${Math.round((Date.now() - t0) / 1e3)}s, ${add.length} new rules, ${L.rules.filter((r) => r.st !== 'out').length} running`);
 }
 /** What each pattern would have done on every saved day, including the days it was found on. The page shows it day by day; records count only from each start date. */
-const dayHist = (b, d) => ({ ...gradeLeads(b, d, sig.steps), first: gradeOnes(firstLead(b, DEFAULT_BOOKS)), mis: gradeOnes(misLong(b, DEFAULT_BOOKS)), lf: gradeOnes(longFor(b, DEFAULT_BOOKS)), top: gradeOnes(topPrice(b, DEFAULT_BOOKS)) });
+/** Wind forecast for outdoor NFL games, from Open-Meteo (free for personal use, no key). Kept in state, so a started game keeps the last forecast from before kickoff. */
+const FIELD = { Ravens: [39.278, -76.623], Bills: [42.774, -78.787], Panthers: [35.226, -80.853], Bears: [41.862, -87.617], Bengals: [39.095, -84.516], Browns: [41.506, -81.7], Broncos: [39.744, -105.02], Packers: [44.501, -88.062], Jaguars: [30.324, -81.638], Chiefs: [39.049, -94.484], Dolphins: [25.958, -80.239], Patriots: [42.091, -71.264], Giants: [40.813, -74.074], Jets: [40.813, -74.074], Eagles: [39.901, -75.168], Steelers: [40.447, -80.016], '49ers': [37.403, -121.97], Seahawks: [47.595, -122.332], Buccaneers: [27.976, -82.503], Titans: [36.166, -86.771], Commanders: [38.908, -76.864] };
+async function weather() {
+  const W = (state.wx ||= {}); for (const k in W) if (NOW - Date.parse(W[k].t) > 8 * 24 * H) delete W[k];
+  for (const b of Object.values(boards)) for (const [key, e] of Object.entries(b.ev)) { if (e.k !== 'football_nfl') continue; const at = FIELD[e.h.split(' ').pop()], t = Date.parse(e.t), old = W[key]; if (!at) continue;
+    if (t > NOW && t - NOW < 6 * 24 * H && !(old && old.t === e.t && NOW - Date.parse(old.at) < (t - NOW < 4 * H ? 1 : 3) * H)) { const r = await fetch(`${process.env.WX_BASE || 'https://api.open-meteo.com'}/v1/forecast?latitude=${at[0]}&longitude=${at[1]}&hourly=wind_speed_10m,temperature_2m&wind_speed_unit=mph&temperature_unit=fahrenheit&timezone=UTC&forecast_days=8`, { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error(r.status);
+      const j = (await r.json()).hourly, i = j.time.findIndex((x) => Date.parse(x + 'Z') > t - H), avg = (a) => { const v = a.slice(i, i + 4).filter((x) => x != null); return v.length ? Math.round(v.reduce((x, y) => x + y, 0) / v.length) : null; }; if (i >= 0) W[key] = { w: avg(j.wind_speed_10m), f: avg(j.temperature_2m), t: e.t, at: iso(NOW) }; }
+    if (W[key]?.w != null) e.wx = { w: W[key].w, f: W[key].f }; }
+}
+const gradeWind = (b) => { const t = [0, 0, 0, 0]; for (const x of windy(b, DEFAULT_BOOKS)) { const sc = b.ev[x.e].sc, g = sc && gradeLine('totals', x.l, 1, sc); if (!g || g === 'push') continue; const o = dec(x.price); [1, +(g === 'win'), 1 / o, g === 'win' ? o - 1 : -1].forEach((v, i) => (t[i] = Math.round((t[i] + v) * 1e3) / 1e3)); } return t[0] ? t : null; };
+const dayHist = (b, d) => ({ ...gradeLeads(b, d, sig.steps), first: gradeOnes(firstLead(b, DEFAULT_BOOKS)), mis: gradeOnes(misLong(b, DEFAULT_BOOKS)), lf: gradeOnes(longFor(b, DEFAULT_BOOKS)), top: gradeOnes(topPrice(b, DEFAULT_BOOKS)), wind: gradeWind(b) });
 function fillHist(report) { for (const d of Object.keys(report)) { if (report[d].hist?.top !== undefined) continue; const b = boards[d] || readJson(f('boards', d + '.json'), null); if (b) report[d].hist = dayHist(b, d); } }
 async function sendFindings(report) {
   const said = (state.said ||= {}), old = (d, n) => d < addDays(today, -n); for (const k in said) if (old(said[k].d, 45)) delete said[k];
@@ -807,6 +817,7 @@ async function main() {
   Object.assign(sig, readJson(f('signals.json'), {}), judge(report)); sig.speed ||= {}; sig.steps = fitSteps(Object.values(boards).flatMap((b) => b.props), sig.steps);
   active0 = active;
   const dates = buildBoards(active);
+  await attempt('Weather', weather);
   await attempt('Final scores', () => teamForm(dates));
   nightSnapshot();
   logPlays(dates);
@@ -817,7 +828,7 @@ async function main() {
     const b = boards[d];
     if (!b.props.length && !b.lines?.length) continue;
     const sb = d <= today ? scoreboard(b) : null; save(f('boards', d + '.json'), b);
-    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); report[d].hits = gradeHits(b); report[d].strong = gradeStrong(b); report[d].sb = sb; report[d].best3 = gradeStrong(b, b.bp); report[d].pulled = gradeStrong(b, (b.bp || []).filter((x) => x.out)); report[d].longs = gradeLong(b); if (b.props.length) report[d].cuts = cuts(b, { books: DEFAULT_BOOKS, name: (p) => SPORTS[p.k]?.markets[p.m]?.label || p.m, skip: isYes }); if (report[d].cuts) { gradeBoosts(b, report[d].cuts); gradeGaps(b, report[d].cuts); } report[d].swing = gradePair(b, b.sw); report[d].duo = gradePair(b, b.du); report[d].first = d >= '2026-12-31' ? gradeOnes(firstLead(b, DEFAULT_BOOKS)) : null; report[d].mis = d >= '2026-12-31' ? gradeOnes(misLong(b, DEFAULT_BOOKS)) : null; report[d].hist = dayHist(b, d); report[d].lf = d >= '2027-01-01' ? report[d].hist.lf : null; report[d].top = d >= '2027-01-01' ? report[d].hist.top : null; report[d].leads = d >= '2026-12-31' ? gradeLeads(b, d, sig.steps) : null; report[d].lab = gradeLab(b, d, sig.steps, (state.lab ||= { rules: [] }).rules); report[d].live = tallyLive(b.lc || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
+    if (d <= today) { report[d] = gradeDay(b); report[d].early = gradeEarly(b); report[d].big = gradeBig(b); report[d].lines = gradeLines(b); report[d].plays = tallyPlays(b.pk || []); report[d].hits = gradeHits(b); report[d].strong = gradeStrong(b); report[d].sb = sb; report[d].best3 = gradeStrong(b, b.bp); report[d].pulled = gradeStrong(b, (b.bp || []).filter((x) => x.out)); report[d].longs = gradeLong(b); if (b.props.length) report[d].cuts = cuts(b, { books: DEFAULT_BOOKS, name: (p) => SPORTS[p.k]?.markets[p.m]?.label || p.m, skip: isYes }); if (report[d].cuts) { gradeBoosts(b, report[d].cuts); gradeGaps(b, report[d].cuts); } report[d].swing = gradePair(b, b.sw); report[d].duo = gradePair(b, b.du); report[d].first = d >= '2026-12-31' ? gradeOnes(firstLead(b, DEFAULT_BOOKS)) : null; report[d].mis = d >= '2026-12-31' ? gradeOnes(misLong(b, DEFAULT_BOOKS)) : null; report[d].hist = dayHist(b, d); report[d].lf = d >= '2027-01-01' ? report[d].hist.lf : null; report[d].top = d >= '2027-01-01' ? report[d].hist.top : null; report[d].wind = d >= '2027-01-01' ? report[d].hist.wind : null; report[d].leads = d >= '2026-12-31' ? gradeLeads(b, d, sig.steps) : null; report[d].lab = gradeLab(b, d, sig.steps, (state.lab ||= { rules: [] }).rules); report[d].live = tallyLive(b.lc || []); if (state.cards?.[d]) report[d].card = gradeCard(d); }
   }
   await attempt('Pattern days', async () => fillHist(report));
   await attempt('Pattern lab', async () => runLab(report));
