@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { SPORTS, DEFAULT_BOOKS } from './config.mjs';
-import { buildIndex, findLog, statValue, readEvent, absences, missingShare, norm, etDate, r3, hitModel, toMinutes } from './lib.mjs';
+import { buildIndex, findLog, statValue, readEvent, absences, missingShare, norm, etDate, r3, hitModel, toMinutes, mainPlayers, withWithout } from './lib.mjs';
 import { cuts, RACE, topPlays, closing, boostPlays, grade, quotes, market, lineGap, score, betterLine, LEADS, firstLead, longFor, lockIn } from '../site/edge.js';
 import { view, dec } from '../site/core.js';
 import { bets, scan, longFacts, longSay, pick } from './scan.mjs';
@@ -190,10 +190,25 @@ function model(nights, oldIds) {
   for (const [nm, tr, te] of [['learn older, bet newer', A, Bn], ['learn newer, bet older', Bn, A], ['learn all past, bet Dec 26-31', [...A, ...Bn], C]]) { const lam = best(tr), w = fit(tr, lam); console.log(`RESULT: MODEL ${nm}: penalty ${lam}, error market ${ll(te, (r) => r.p.f).toFixed(5)}, model ${ll(te, (r) => pr(w, r)).toFixed(5)}. Weights: ${NAMES.map((n, i) => n + ' ' + w[i].toFixed(3)).join(', ')}`); play(nm, te, (r) => pr(w, r)); }
   for (const [g, t] of Object.entries(P)) { const v = Object.values(t), n = v.reduce((a, x) => a + x[0], 0), m = v.reduce((a, x) => a + x[1], 0) / n, se = Math.sqrt(v.reduce((a, x) => a + (x[1] - m * x[0]) ** 2, 0)) / n; console.log(`RESULT: MODEL ${g.padEnd(52)} ${v.reduce((a, x) => a + x[2], 0)}/${n} return ${(m * 100).toFixed(1)}% +-${(se * 100).toFixed(1)}; winning nights ${v.filter((x) => x[1] > 0).length} of ${v.length}`); }
 }
+/** Does a player's record without a teammate who is out tonight beat the odds? Groups and the bar (both halves up, 3%+ on 200+ bets) were fixed before looking. */
+const mateMemo = {}, MT = {};
+function mateBet(p, S, id, half, M) {
+  const put = (g, x, w) => { for (const z of [g, `${g} | ${S}`, `${g} | ${half === 1 ? 'older' : half === 2 ? 'newer' : half}`]) { const t = ((MT[z] ??= {})[id] ??= [0, 0, 0, 0]); t[0]++; t[1] += w ? x - 1 : -1; t[2] += +w; t[3] += 1 / x; } };
+  for (const s of [0, 1]) { const v = view(p, { books: DEFAULT_BOOKS, side: s }); if (v.best == null || v.priceEv == null || v.priceEv > 0.15) continue; const o = dec(v.best); if (o < 1.5 || o > 2.5) continue; const w = p.res > p.l === !s, sd = s ? 'under' : 'over', good = v.priceEv >= 0;
+    const both = (g) => { put(g, o, w); if (good) put(g + ' + good price', o, w); };
+    if (!M.length) { both(`0 nobody big out, ${sd}`); continue; } both(`1 a main teammate out, ${sd}`); if (M.length > 1) both(`1 two or more out, ${sd}`);
+    const hit = (x) => (s ? x[1] - x[0] : x[0]), L = M.filter((m) => m.off[1] >= 3).sort((a, b) => b.off[1] - a.off[1])[0]; if (!L) { both(`2 first games without him, ${sd}`); continue; }
+    const r = hit(L.off) / L.off[1], up = L.on[2] ? L.off[2] / L.on[2] - 1 : 0; both(`3 won ${r >= 0.7 ? '70%+' : r >= 0.5 ? '50 to 70%' : 'under 50%'} without him`); if (L.off[1] >= 6 && r >= 0.7) both('4 won 70%+ without him, 6+ games'); if (r >= 0.7) both(`5 won 70%+ without him, ${sd}`);
+    if ((s ? -up : up) >= 0.15 && L.on[1] >= 5) both(`6 average 15%+ better for the bet without him, ${sd}`); }
+}
+function mateSay() {
+  for (const f of fs.readdirSync(`${PUB}/data/boards`).filter((x) => x >= '2026-12-26' && x < '2027')) { const b = JSON.parse(fs.readFileSync(`${PUB}/data/boards/${f}`)); for (const p of b.props) { const S = { basketball_nba: 'NBA', hockey_nhl: 'NHL', football_nfl: 'NFL' }[p.k]; if (!S || p.alt || p.fe || p.lv || p.off || p.inj || p.n < 8 || p.nb < 4 || SPORTS[p.k].markets[p.m]?.thr || typeof p.res !== 'number' || p.res === p.l || b.ev[p.e]?.late === 'live') continue; mateBet(p, S, p.e, 'Dec 26 to 31', (p.to || []).map((x) => ({ off: [x[1], x[2], x[3]], on: [0, 9, x[4]] }))); } }
+  for (const [g, t] of Object.entries(MT).sort()) { const v = Object.values(t), n = v.reduce((a, x) => a + x[0], 0); if (n < 25) continue; const m = v.reduce((a, x) => a + x[1], 0) / n, se = Math.sqrt(v.reduce((a, x) => a + (x[1] - m * x[0]) ** 2, 0)) / n; console.log(`RESULT: MATE ${g.padEnd(66)} ${v.reduce((a, x) => a + x[2], 0)}/${n} return ${(m * 100).toFixed(1)}% +-${(se * 100).toFixed(1)}`); }
+}
 const JAN = { basketball_nba: { from: '2026-11-10', m: [...PLAN.basketball_nba.m, 'player_first_basket'] }, football_nfl: { from: '2026-10-04', m: ['player_pass_yds', 'player_rush_yds', 'player_reception_yds', 'player_receptions', 'player_anytime_td', 'player_1st_td'] }, hockey_nhl: PLAN.hockey_nhl }, BUY = ['hockey_nhl']; // the NBA and NFL games were bought first; hockey was added the same evening with the same rules and pass bar
 async function january() {
-  const past = open(fs.readFileSync(STORE)), bag = /^(model|scp|arb)$/.test(MODE) ? { ...past.odds, ...past.jan } : MODE === 'recipeold' ? past.odds : (past.jan ??= {}), ks = Object.keys(JAN), db = Object.fromEntries(ks.map((k) => [k, Object.values(JSON.parse(zlib.gunzipSync(fs.readFileSync(`${PUB}/data/db/${k}.json.gz`))).ev)])), buy = MODE === 'jan';
-  const todo = Object.fromEntries(ks.map((k) => [k, db[k].filter((e) => e.p?.length && !e.dup && etDate(e.t) >= JAN[k].from && etDate(e.t) < UNTIL && (/^(model|scp|arb)$/.test(MODE) || (MODE === 'recipeold') === !!past.odds[`${k}:${e.id}`])).map((e) => [crypto.createHash('md5').update(k + e.id).digest('hex'), e]).sort((x, y) => (x[0] < y[0] ? -1 : 1)).map((x) => x[1])]));
+  const past = open(fs.readFileSync(STORE)), bag = /^(model|scp|arb|mates)$/.test(MODE) ? { ...past.odds, ...past.jan } : MODE === 'recipeold' ? past.odds : (past.jan ??= {}), ks = Object.keys(JAN), db = Object.fromEntries(ks.map((k) => [k, Object.values(JSON.parse(zlib.gunzipSync(fs.readFileSync(`${PUB}/data/db/${k}.json.gz`))).ev)])), buy = MODE === 'jan';
+  const todo = Object.fromEntries(ks.map((k) => [k, db[k].filter((e) => e.p?.length && !e.dup && etDate(e.t) >= JAN[k].from && etDate(e.t) < UNTIL && (/^(model|scp|arb|mates)$/.test(MODE) || (MODE === 'recipeold') === !!past.odds[`${k}:${e.id}`])).map((e) => [crypto.createHash('md5').update(k + e.id).digest('hex'), e]).sort((x, y) => (x[0] < y[0] ? -1 : 1)).map((x) => x[1])]));
   console.log('RESULT: new games to choose from', ks.map((k) => `${k} ${todo[k].length}`).join(', ')); let stop = '', miss = 0; if (buy) await ask('sports'); const start = left;
   const go = async (k, e) => {
     const key = `${k}:${e.id}`, cost = JAN[k].m.length * 10; if (bag[key]) return; if (spent + cost + 1 > CAP) { stop = 'cap'; return; } if (!(left - cost >= 1000)) { stop = 'floor'; return; }
@@ -211,6 +226,7 @@ async function january() {
     const who = (n) => e.p.find((x) => norm(x[1]) === norm(n))?.[0] || short.get(norm(n)[0] + ' ' + norm(n).split(' ').at(-1)) || null, in1 = new Set(e.p.filter((x) => k !== 'basketball_nba' || x[3].minutes > 0).map((x) => x[0])), ab = {}, aw = {};
     if (k === 'basketball_nba') for (const t of [e.h, e.a]) { ab[t] = absences(ix, t, e, db[k], (x) => !in1.has(x)); const o = (ab[t]?.out || []).filter((x) => x.min >= 8).slice(0, 6).map((x) => [x.nm, Math.round(x.min)]); if (o.length) aw[t] = o; }
     const ps = readEvent({ home_team: e.h, away_team: e.a, bookmakers: raw }, SPORTS[k], Date.parse(e.t) - 20 * 6e4).filter((r) => !r.alt).map((r) => facts({ ...r, pid: who(r.player) }, k, e, ix, here, ab)), b = { ev: { [id]: { k, h: e.h, a: e.a, t: e.t, aw } }, lines: [], props: ps };
+    if (MODE === 'mates') { for (const p of ps) { const team = p.tm, spec = SPORTS[k].markets[p.m]; if (!team || spec.thr || typeof p.res !== 'number' || p.res === p.l || p.n < 8 || p.nb < 4) continue; const pid = who(p.p), M = (mateMemo[k + d + team] ??= mainPlayers(ix, k, team, db[k].filter((x) => etDate(x.t) < d))).filter((m) => m.id !== pid && !in1.has(m.id)); const g = (findLog(ix, pid, p.p, e) || []).map((x) => ({ ...x, v: statValue(spec, x.s, ix.known) })).filter((x) => x.v != null); mateBet(p, S, id, half, M.map((m) => withWithout(g, m, team, p.l))); } continue; }
     if ((shown[k] = (shown[k] || 0) + 1) <= 2) { const by = {}; for (const p of ps) { const t = (by[p.m.slice(7)] ??= [0, 0, 0]); t[0]++; t[1] += +(p.res != null); t[2] += +(p.f != null); } console.log(`RESULT: ${id} ${e.a} at ${e.h}: market, props, with result, with fair: ${Object.entries(by).map(([m, t]) => m + ' ' + t.join('/')).join('; ')}`); }
     for (const p of ps) { if (typeof p.res !== 'number' || p.res === p.l) continue; for (const s of [0, 1]) { const g = betterLine(p, s, { books: DEFAULT_BOOKS }); if (g && p.res !== g.l) note(`${S} better line at a good price`, id, dec(g.price), p.res > g.l === !s, half); } }
     { const all = bets(b, d, st, /./); for (const [n, t] of Object.entries(LEADS)) for (const x of pick(all, t)) note(`${S} lead ${n}`, id, x.o, x.w, half); }
@@ -220,6 +236,7 @@ async function january() {
     { const at = '2026-01-01T00:00:00Z', P = ps.map((p) => ({ ...p, at })), E = { ...b.ev[id], t: '2026-01-01T05:00:00Z' }, now = Date.parse(at) + 1, x = (days[`${S}|${d}`] ??= { ev: {}, props: [], lines: [] }); x.ev[id] = E; x.props.push(...P);
       for (const book of DEFAULT_BOOKS) boostPlays({ ev: { [id]: E }, props: P, lines: [] }, { book, pct: 30, legs: 1, lo: 2, hi: 6, sig: sigs(), now }).plays.slice(0, 3).forEach((w) => { const q = w.legs[0], r = q.p.res; if (typeof r === 'number' && r !== q.l) note(`${S} boosted 30% singles, top 3 a game`, id, w.pay, r > q.l === !q.s, half); }); }
     add((C[S] ??= {}), cuts(b, { books: DEFAULT_BOOKS, name: (p) => SPORTS[p.k].markets[p.m]?.label || p.m, skip: isYes })); }
+  if (MODE === 'mates') return mateSay();
   if (MODE === 'arb') return locks(Object.entries(days));
   if (MODE === 'scp') return scp(Object.entries(days));
   if (MODE === 'model') return model(Object.entries(days), new Set(Object.keys(past.odds)));
@@ -268,4 +285,4 @@ async function test() {
   show('ALL', all); show('first half', half[0], ['race', 'mix', 'side', 'price']); show('second half', half[1], ['race', 'mix', 'side', 'price']); for (const k in bySport) show(k, bySport[k], ['race', 'mix', 'side']);
 }
 if (MODE === 'test' || MODE === 'early' || MODE === 'lists') await test();
-if (/^(jan|janfree|recipe|recipeold|model|scp|arb)$/.test(MODE)) await january();
+if (/^(jan|janfree|recipe|recipeold|model|scp|arb|mates)$/.test(MODE)) await january();

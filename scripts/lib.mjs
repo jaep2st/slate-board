@@ -402,7 +402,7 @@ export function missingShare(ab, spec, known) {
   return t ? sum(ab.out) / t : null;
 }
 
-export function mainPlayers(ix, k, team, events) {
+export function mainPlayers(ix, k, team, events, top = k.startsWith('football') ? 5 : 4) {
   const load = LOAD[k.split('_')[0]];
   if (!load) return [];
   const last = events.filter((e) => e.p && !e.dup && (e.h === team || e.a === team)).sort((a, b) => (a.t < b.t ? 1 : -1)).slice(0, 5).map((e) => e.id), out = [];
@@ -412,7 +412,12 @@ export function mainPlayers(ix, k, team, events) {
     if (g.length < 4 || !g.some((x) => last.includes(x.id))) continue;
     out.push({ id, load: g.reduce((a, x) => a + load(x.s), 0) / g.length, ids: new Set(g.map((x) => x.id)) });
   }
-  return out.sort((a, b) => b.load - a.load).slice(0, k.startsWith('football') ? 5 : 4);
+  return out.sort((a, b) => b.load - a.load).slice(0, top);
+}
+/** One player's results with and without a teammate: [over, decided, average] for each. Games the player missed himself never count. */
+export function withWithout(games, mate, team, line) {
+  const t = (xs) => [xs.filter((g) => g.v > line).length, xs.filter((g) => g.v !== line).length, xs.length ? r3(xs.reduce((a, g) => a + g.v, 0) / xs.length) : null], mine = games.filter((g) => g.team === team);
+  return { on: t(mine.filter((g) => mate.ids.has(g.id))), off: t(mine.filter((g) => !mate.ids.has(g.id))) };
 }
 
 /**
