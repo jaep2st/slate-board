@@ -21,7 +21,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { SPORTS, DEFAULT_BOOKS } from './config.mjs';
 import { buildIndex, findLog, statValue, readEvent, absences, missingShare, norm, etDate, r3, hitModel, toMinutes } from './lib.mjs';
-import { cuts, RACE, topPlays, closing, boostPlays, grade, quotes, market, lineGap, score, betterLine, LEADS, firstLead, longFor } from '../site/edge.js';
+import { cuts, RACE, topPlays, closing, boostPlays, grade, quotes, market, lineGap, score, betterLine, LEADS, firstLead, longFor, lockIn } from '../site/edge.js';
 import { view, dec } from '../site/core.js';
 import { bets, scan, longFacts, longSay, pick } from './scan.mjs';
 
@@ -143,6 +143,8 @@ async function recipe(nights, halfOf) {
 /** Arbitrage, middles and hedged promos across his four books only, at odds 20 minutes before the start. */
 function locks(nights) {
   const P = {}, put = (g, d, x, w) => { const t = ((P[g] ??= {})[d] ??= [0, 0, 0]); t[0]++; t[1] += x; t[2] += +!!w; }, best = {}, top = (g, d, x) => { const b = (best[g] ??= {}); if (b[d] == null || x > b[d]) b[d] = x; }, ds = new Set();
+  { const N = {}; for (const [key, b] of nights) { const x = (N[key.split('|')[1]] ??= { ev: {}, props: [], lines: [] }); Object.assign(x.ev, b.ev); x.props.push(...b.props); } for (const f of fs.readdirSync(`${PUB}/data/boards`).filter((x) => x >= '2026-12-26' && x < '2027')) { const b = JSON.parse(fs.readFileSync(`${PUB}/data/boards/${f}`)); N['board ' + f.slice(0, 10)] = { ...b, props: b.props.filter((p) => b.ev[p.e]?.late !== 'live') }; }
+    for (const [kind, pct, stake] of [['boost', 25, 25], ['boost', 30, 25], ['boost', 50, 10], ['bonus', 0, 10], ['none', 0, 25]]) for (const cap of kind === 'bonus' ? [25, 50] : [40, 60, 100]) for (const bk of ['draftkings', 'fanduel', 'betmgm', 'betrivers']) { const w = Object.values(N).map((b) => lockIn(b, { books: DEFAULT_BOOKS, book: bk, kind, pct, stake, cap })), g = (i) => w.map((x) => x[i]?.win ?? 0).sort((a, c) => a - c), mid = (a) => a[a.length >> 1].toFixed(2), h = w.filter((x) => x[0]).map((x) => x[0].hedge).sort((a, c) => a - c); console.log(`RESULT: LOCK ${kind} ${pct}% $${stake} at ${bk}, second bet up to $${cap}: best ${mid(g(0))}, third best ${mid(g(2))}, tenth best ${mid(g(9))}, worst night ${g(0)[0].toFixed(2)}, nights with one ${w.filter((x) => x.length).length} of ${w.length}, usual second bet $${h.length ? h[h.length >> 1].toFixed(0) : '-'}`); } }
   const all = nights.map(([key, b]) => [key.split('|')[1], b.props, 'past']); for (const f of fs.readdirSync(`${PUB}/data/boards`).filter((x) => x >= '2026-12-26' && x < '2027')) { const b = JSON.parse(fs.readFileSync(`${PUB}/data/boards/${f}`)); all.push([f.slice(0, 10), b.props.filter((p) => !p.off && !p.lv && !p.alt && b.ev[p.e]?.late !== 'live'), 'Dec 26 to 31']); }
   for (const [d, props, when] of all) { ds.add(d); for (const p of props) { const q = quotes(p).filter((x) => DEFAULT_BOOKS.includes(x[0]));
     for (const [b1, l1, o1] of q) for (const [b2, l2, , u2] of q) { if (b1 === b2 || o1 == null || u2 == null || l1 > l2) continue; const o = dec(o1), u = dec(u2), cost = 1 / o + 1 / u, done = typeof p.res === 'number';

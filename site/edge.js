@@ -199,6 +199,19 @@ export function misLong(b, books) {
     const f = SHARP.map((k) => p.bk[k]).filter((x) => x?.[0] != null && x[1] != null).map((x) => [1 / dec(x[0]), 1 / dec(x[1])]).filter(([a, c]) => a + c > 0.97 && a + c < 1.12).map(([a, c]) => a / (a + c)); if (!f.length) return [];
     const fair = f.reduce((a, x) => a + x, 0) / f.length, ev = fair * dec(o[1]) - 1; return ev >= 0 ? [{ id: p.i, p, bk: o[0], price: o[1], ev, fair }] : []; });
 }
+/**
+ * Lock in a profit: put a promo on one side and cash on the other side at a second book, same player or game, same number, so both results pay the same.
+ * kind 'boost' = profit boost in cash, 'bonus' = bonus bet (stake not returned), 'none' = no promo. Half-point lines only, so nothing can push. Prices that already beat each other by over 3% are treated as old.
+ */
+export function lockIn(b, { books, book, kind = 'boost', pct = 30, stake = 25, cap = 60, lo = 2, ok = () => true }) {
+  const out = [], see = (base, l, q) => { for (const s of [0, 1]) for (const [b1, x] of q) { if (x[s] == null || (book && b1 !== book)) continue; const o = dec(x[s]); if (kind !== 'none' && o < lo) continue;
+    let h = null; for (const [b2, y] of q) if (b2 !== b1 && y[1 - s] != null && (!h || dec(y[1 - s]) > h.u)) h = { b2, u: dec(y[1 - s]), price: y[1 - s] }; if (!h || 1 / o + 1 / h.u < 0.97) continue;
+    const back = kind === 'bonus' ? stake * (o - 1) : stake * (kind === 'boost' ? 1 + (o - 1) * (1 + pct / 100) : o), hedge = back / h.u, win = back - hedge - (kind === 'bonus' ? 0 : stake); if (hedge > cap || win <= 0) continue;
+    out.push({ ...base, l, s, bk: b1, price: x[s], bk2: h.b2, price2: h.price, hedge, win, pay: back }); } };
+  for (const p of b.props) { if (p.alt || p.fe || p.off || p.lv || p.inj || p.l % 1 !== 0.5 || !ok(p.e, p.at)) continue; const q = books.filter((k) => p.bk[k]?.[0] != null || p.bk[k]?.[1] != null).map((k) => [k, p.bk[k]]); if (q.length > 1) see({ id: p.i, p, e: p.e, k: p.k, m: p.m }, p.l, q); }
+  for (const x of b.lines || []) { if (!ok(x.e, x.at) || (x.m !== 'h2h' && Math.abs(x.l % 1) !== 0.5) || Object.values(x.bk).some((y) => y.length > 2) || (x.m === 'h2h' && /soccer|football/.test(b.ev[x.e]?.k))) continue; const q = books.filter((k) => x.bk[k]).map((k) => [k, x.bk[k]]); if (q.length > 1) see({ id: x.i, e: x.e, k: b.ev[x.e]?.k, m: x.m }, x.l, q); }
+  const who = new Set(); return out.sort((a, c) => c.win - a.win).filter((x) => { const k = x.e + (x.p?.p || '') + x.m; return !who.has(k) && who.add(k); });
+}
 /** Player stats that hit in all of the last five games and still pay -115 to +119: the five longest odds in each of the NBA, NHL and NFL, one per player. Comes from testing SportsChatPlace's player list on past games. Fixed Jan 1, 2027. Do not change it. */
 export function perfect5(b, books, skip = () => false) {
   return ['basketball_nba', 'hockey_nhl', 'football_nfl'].flatMap((k) => { const xs = [];
