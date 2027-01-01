@@ -140,6 +140,19 @@ async function recipe(nights, halfOf) {
     for (const p of b.props) { if (!/1st_td|anytime_td/.test(p.m) || typeof p.res !== 'number') continue; const v = view(p, { books: DEFAULT_BOOKS, side: 0 }); if (v.best == null) continue; const o = dec(v.best), w = p.res > p.l, q = pos[norm(p.p)] || 'unknown', m = p.m.slice(7); put(`${S} ${m} ${q}`, d, w ? o - 1 : -1, +w); if (m === '1st_td') put(`${S} ${m} ${q} ${o < 11 ? 'under +1000' : o < 21 ? '+1000 to +2000' : 'longer'}`, d, w ? o - 1 : -1, +w); } }
   for (const [g, t] of Object.entries(T).sort()) { const v = Object.values(t), n = v.reduce((a, x) => a + x[0], 0), m = v.reduce((a, x) => a + x[1], 0) / n, se = Math.sqrt(v.reduce((a, x) => a + (x[1] - m * x[0]) ** 2, 0)) / n; console.log(`RESULT: RECIPE ${g.padEnd(56)} won ${((v.reduce((a, x) => a + x[2], 0) / n) * 100).toFixed(1)}% of ${n}, ${v.length} nights, return ${(m * 100).toFixed(1)}% +-${(se * 100).toFixed(1)}`); }
 }
+/** Arbitrage, middles and hedged promos across his four books only, at odds 20 minutes before the start. */
+function locks(nights) {
+  const P = {}, put = (g, d, x, w) => { const t = ((P[g] ??= {})[d] ??= [0, 0, 0]); t[0]++; t[1] += x; t[2] += +!!w; }, best = {}, top = (g, d, x) => { const b = (best[g] ??= {}); if (b[d] == null || x > b[d]) b[d] = x; }, ds = new Set();
+  const all = nights.map(([key, b]) => [key.split('|')[1], b.props, 'past']); for (const f of fs.readdirSync(`${PUB}/data/boards`).filter((x) => x >= '2026-12-26' && x < '2027')) { const b = JSON.parse(fs.readFileSync(`${PUB}/data/boards/${f}`)); all.push([f.slice(0, 10), b.props.filter((p) => !p.off && !p.lv && !p.alt && b.ev[p.e]?.late !== 'live'), 'Dec 26 to 31']); }
+  for (const [d, props, when] of all) { ds.add(d); for (const p of props) { const q = quotes(p).filter((x) => DEFAULT_BOOKS.includes(x[0]));
+    for (const [b1, l1, o1] of q) for (const [b2, l2, , u2] of q) { if (b1 === b2 || o1 == null || u2 == null || l1 > l2) continue; const o = dec(o1), u = dec(u2), cost = 1 / o + 1 / u, done = typeof p.res === 'number';
+      const ret = done ? ((p.res > l1 ? 1 : p.res === l1 ? 1 / o : 0) + (p.res < l2 ? 1 : p.res === l2 ? 1 / u : 0)) / cost - 1 : null, mid = done && p.res > l1 && p.res < l2;
+      if (cost < 1) { put(`ARB ${when}, guaranteed ${cost > 0.98 ? 'under 2%' : cost > 0.95 ? '2 to 5%' : 'over 5%'}`, d, 1 / cost - 1); top('ARB best of the night', d, 1 / cost - 1); }
+      if (l2 > l1 && done) { const g = l2 - l1, rel = g / Math.max(1, l1); for (const z of [`MIDDLE ${when}, cost ${cost < 1 ? 'nothing' : cost < 1.03 ? 'under 3%' : cost < 1.06 ? '3 to 6%' : 'over 6%'}`, `MIDDLE ${when}, gap ${g}`, `MIDDLE ${when}, all`, ...(cost < 1.06 ? [`MIDDLE ${when}, under 6% cost, gap ${g >= 2 ? '2+' : '1'}`] : [])]) put(z, d, ret, mid); }
+      if (l1 === l2) { const H = (x, y, b) => { for (const pct of [25, 30, 50]) { const a = 1 + (x - 1) * (1 + pct / 100); if (x < 2) continue; top(`BOOST ${pct}% hedged, ${b}, profit on $25`, d, 25 * a - 25 - (25 * a) / y); } top(`BONUS BET hedged, ${b}, cash per $10`, d, (10 * (x - 1) / y) * (y - 1)); }; H(o, u, b1); H(u, o, b2); } } } }
+  for (const [g, t] of Object.entries(P).sort()) { const v = Object.values(t), n = v.reduce((a, x) => a + x[0], 0), m = v.reduce((a, x) => a + x[1], 0) / n, se = Math.sqrt(v.reduce((a, x) => a + (x[1] - m * x[0]) ** 2, 0)) / n; console.log(`RESULT: LOCK ${g.padEnd(50)} ${n} found on ${v.length} nights, average ${(m * 100).toFixed(1)}% +-${(se * 100).toFixed(1)}${/MIDDLE/.test(g) ? `, both won ${((v.reduce((a, x) => a + x[2], 0) / n) * 100).toFixed(1)}%` : ''}`); }
+  for (const [g, b] of Object.entries(best).sort()) { const v = Object.values(b).sort((x, y) => x - y), q = (x) => v[Math.floor((v.length - 1) * x)]; console.log(`RESULT: LOCK ${g.padEnd(50)} nights ${v.length} of ${ds.size}, typical best ${q(0.5).toFixed(3)}, poor night ${q(0.1).toFixed(3)}, good night ${q(0.9).toFixed(3)}, nights above zero ${v.filter((x) => x > 0).length}`); }
+}
 /** SportsChatPlace's player page, rebuilt: hit rate over the last 5 (or 10) games, 40% or better, times the DraftKings payout, highest first, one bet per player. */
 function scp(nights) {
   const P = {}, put = (g, d, o, w) => { const t = ((P[g] ??= {})[d] ??= [0, 0, 0, 0]); t[0]++; t[1] += w ? o - 1 : -1; t[2] += +w; t[3] += 1 / o; };
@@ -177,8 +190,8 @@ function model(nights, oldIds) {
 }
 const JAN = { basketball_nba: { from: '2026-11-10', m: [...PLAN.basketball_nba.m, 'player_first_basket'] }, football_nfl: { from: '2026-10-04', m: ['player_pass_yds', 'player_rush_yds', 'player_reception_yds', 'player_receptions', 'player_anytime_td', 'player_1st_td'] }, hockey_nhl: PLAN.hockey_nhl }, BUY = ['hockey_nhl']; // the NBA and NFL games were bought first; hockey was added the same evening with the same rules and pass bar
 async function january() {
-  const past = open(fs.readFileSync(STORE)), bag = /^(model|scp)$/.test(MODE) ? { ...past.odds, ...past.jan } : MODE === 'recipeold' ? past.odds : (past.jan ??= {}), ks = Object.keys(JAN), db = Object.fromEntries(ks.map((k) => [k, Object.values(JSON.parse(zlib.gunzipSync(fs.readFileSync(`${PUB}/data/db/${k}.json.gz`))).ev)])), buy = MODE === 'jan';
-  const todo = Object.fromEntries(ks.map((k) => [k, db[k].filter((e) => e.p?.length && !e.dup && etDate(e.t) >= JAN[k].from && etDate(e.t) < UNTIL && (/^(model|scp)$/.test(MODE) || (MODE === 'recipeold') === !!past.odds[`${k}:${e.id}`])).map((e) => [crypto.createHash('md5').update(k + e.id).digest('hex'), e]).sort((x, y) => (x[0] < y[0] ? -1 : 1)).map((x) => x[1])]));
+  const past = open(fs.readFileSync(STORE)), bag = /^(model|scp|arb)$/.test(MODE) ? { ...past.odds, ...past.jan } : MODE === 'recipeold' ? past.odds : (past.jan ??= {}), ks = Object.keys(JAN), db = Object.fromEntries(ks.map((k) => [k, Object.values(JSON.parse(zlib.gunzipSync(fs.readFileSync(`${PUB}/data/db/${k}.json.gz`))).ev)])), buy = MODE === 'jan';
+  const todo = Object.fromEntries(ks.map((k) => [k, db[k].filter((e) => e.p?.length && !e.dup && etDate(e.t) >= JAN[k].from && etDate(e.t) < UNTIL && (/^(model|scp|arb)$/.test(MODE) || (MODE === 'recipeold') === !!past.odds[`${k}:${e.id}`])).map((e) => [crypto.createHash('md5').update(k + e.id).digest('hex'), e]).sort((x, y) => (x[0] < y[0] ? -1 : 1)).map((x) => x[1])]));
   console.log('RESULT: new games to choose from', ks.map((k) => `${k} ${todo[k].length}`).join(', ')); let stop = '', miss = 0; if (buy) await ask('sports'); const start = left;
   const go = async (k, e) => {
     const key = `${k}:${e.id}`, cost = JAN[k].m.length * 10; if (bag[key]) return; if (spent + cost + 1 > CAP) { stop = 'cap'; return; } if (!(left - cost >= 1000)) { stop = 'floor'; return; }
@@ -205,6 +218,7 @@ async function january() {
     { const at = '2026-01-01T00:00:00Z', P = ps.map((p) => ({ ...p, at })), E = { ...b.ev[id], t: '2026-01-01T05:00:00Z' }, now = Date.parse(at) + 1, x = (days[`${S}|${d}`] ??= { ev: {}, props: [], lines: [] }); x.ev[id] = E; x.props.push(...P);
       for (const book of DEFAULT_BOOKS) boostPlays({ ev: { [id]: E }, props: P, lines: [] }, { book, pct: 30, legs: 1, lo: 2, hi: 6, sig: sigs(), now }).plays.slice(0, 3).forEach((w) => { const q = w.legs[0], r = q.p.res; if (typeof r === 'number' && r !== q.l) note(`${S} boosted 30% singles, top 3 a game`, id, w.pay, r > q.l === !q.s, half); }); }
     add((C[S] ??= {}), cuts(b, { books: DEFAULT_BOOKS, name: (p) => SPORTS[p.k].markets[p.m]?.label || p.m, skip: isYes })); }
+  if (MODE === 'arb') return locks(Object.entries(days));
   if (MODE === 'scp') return scp(Object.entries(days));
   if (MODE === 'model') return model(Object.entries(days), new Set(Object.keys(past.odds)));
   if (/^recipe/.test(MODE)) return recipe(Object.entries(days), (S, d) => d < (S === 'NFL' ? '2026-11-15' : '2026-12-04') ? 1 : 2);
@@ -252,4 +266,4 @@ async function test() {
   show('ALL', all); show('first half', half[0], ['race', 'mix', 'side', 'price']); show('second half', half[1], ['race', 'mix', 'side', 'price']); for (const k in bySport) show(k, bySport[k], ['race', 'mix', 'side']);
 }
 if (MODE === 'test' || MODE === 'early' || MODE === 'lists') await test();
-if (/^(jan|janfree|recipe|recipeold|model|scp)$/.test(MODE)) await january();
+if (/^(jan|janfree|recipe|recipeold|model|scp|arb)$/.test(MODE)) await january();
