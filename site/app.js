@@ -249,7 +249,7 @@ function drawTop(head, b) {
 /** A top play opens the full page for that prop or line, set to the exact number, side and book. */
 function openTop(i) {
   const x = tops[i]; if (!x) return;
-  if (!x.p) return openLine(x.id, x.s, x);
+  if (!x.p) return openLine(x.id, x.s, x.w == null ? x : undefined); // a windy under is picked for the wind, not the price
   seq = []; at = -1; openSheet(x.id, x.s, x);
 }
 function verdict(x) {
